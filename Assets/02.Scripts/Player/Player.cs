@@ -12,21 +12,15 @@ public enum PlayerDebuff
 public class Player : MonoBehaviour
 {
     [Header("Buff")]
-    [FormerlySerializedAs("HealAmount")]
     [SerializeField] private float _healAmount = 20f;
 
     [Header("Key")]
-    [Tooltip("임시로 만든 키")]
-    [FormerlySerializedAs("HealKey")]
     [SerializeField] private KeyCode _healKey = KeyCode.Alpha1;
-    [FormerlySerializedAs("DamageKey")]
+
     [SerializeField] private KeyCode _damageKey = KeyCode.Alpha2;
 
     [Header("Test Damage")]
-    [FormerlySerializedAs("TestDamage")]
     [SerializeField] private float _testDamage = 10f;
-
-
 
 
     // [Header("Hit")]
@@ -37,14 +31,17 @@ public class Player : MonoBehaviour
     private float _stunTimer = 0f;
 
     private float _currentHp = 100f;
+
     // public float HitStunTimer = 0f;
     private bool _isDead = false;
+
     // public bool IsHitStun = false;
     private string _hpText = "";
 
     public bool IsStunned => _stunTimer > 0f;
     public bool IsMoveSlowed => _moveSlowTimer > 0f;
     public bool IsAttackSlowed => _attackSlowTimer > 0f;
+    public bool IsDead => _isDead;
 
     private PlayerStat _stat;
 
@@ -116,8 +113,10 @@ public class Player : MonoBehaviour
         {
             damage = 0f;
         }
+
         _currentHp -= damage;
-        DebugStats.Log($"Player hit {rawDamage:0.#} -> def {defense:0.#}% -> {damage:0.#} (HP {Mathf.Max(0f, _currentHp):0.#})");
+        DebugStats.Log(
+            $"Player hit {rawDamage:0.#} -> def {defense:0.#}% -> {damage:0.#} (HP {Mathf.Max(0f, _currentHp):0.#})");
         if (_currentHp <= 0f)
         {
             _currentHp = 0f;
@@ -241,7 +240,8 @@ public class Player : MonoBehaviour
                     continue;
                 }
 
-                Rect outlineRect = new(hpTextRect.x + x * outline, hpTextRect.y + y * outline, hpTextRect.width, hpTextRect.height);
+                Rect outlineRect = new(hpTextRect.x + x * outline, hpTextRect.y + y * outline, hpTextRect.width,
+                    hpTextRect.height);
                 GUI.Label(outlineRect, _hpText, hpTextStyle);
             }
         }
