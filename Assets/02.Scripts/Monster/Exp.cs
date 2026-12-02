@@ -1,21 +1,26 @@
 using UnityEngine;
+using UnityEngine.Serialization;
 
 public class Exp : MonoBehaviour
 {
     [Header("Magnet")]
     [Tooltip("플레이어가 이 거리 안에 들어오면 경험치가 따라갑니다.")]
     [Min(0f)]
+    [FormerlySerializedAs("magnetRange")]
     [SerializeField] private float _magnetRange = 5f;
 
     [Tooltip("플레이어에게 도달하는 데 걸리는 시간입니다.")]
     [Min(0.01f)]
+    [FormerlySerializedAs("curveDuration")]
     [SerializeField] private float _curveDuration = 0.6f;
 
     [Tooltip("베지어 곡선의 높이입니다.")]
+    [FormerlySerializedAs("curveHeight")]
     [SerializeField] private float _curveHeight = 1.5f;
 
     [Tooltip("이 거리 안에 들어오면 경험치를 획득한 것으로 처리하고 제거합니다.")]
     [Min(0.01f)]
+    [FormerlySerializedAs("collectDistance")]
     [SerializeField] private float _collectDistance = 0.2f;
 
     private Transform _player;
@@ -43,7 +48,7 @@ public class Exp : MonoBehaviour
             BeginAttraction();
         }
 
-        // 플레이어의 경험치 획득 범위 안에 도달하면 Destroy
+        // 플레이어의 경험치 획득 범위 안에 도달하면 Destroy 
         if (Vector3.Distance(transform.position, _player.position) <= _collectDistance)
         {
             transform.position = _player.position;
