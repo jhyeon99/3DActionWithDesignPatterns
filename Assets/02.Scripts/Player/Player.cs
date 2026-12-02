@@ -43,6 +43,14 @@ public class Player : MonoBehaviour
     public bool IsAttackSlowed => _attackSlowTimer > 0f;
     public bool IsDead => _isDead;
 
+    // 디버그 표시용 읽기 전용 값
+    public float CurrentHp => _currentHp;
+    public float MaxHp => _stat.MaxHp;
+    public float DefensePercent => _stat.DefensePercent;
+    public float StunTimer => _stunTimer;
+    public float MoveSlowTimer => _moveSlowTimer;
+    public float AttackSlowTimer => _attackSlowTimer;
+
     private PlayerStat _stat;
 
     // 새 런 시작 시 복원할 위치
@@ -211,6 +219,13 @@ public class Player : MonoBehaviour
         {
             controller.enabled = true;
         }
+    }
+
+    // 테스트 씬 생성기에서 임시 회복/대미지 키를 지정할 때 사용
+    public void SetTestKeys(KeyCode healKey, KeyCode damageKey)
+    {
+        _healKey = healKey;
+        _damageKey = damageKey;
     }
 
     private void OnGUI()

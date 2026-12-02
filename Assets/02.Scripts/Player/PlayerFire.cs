@@ -27,6 +27,13 @@ public class PlayerFire : MonoBehaviour
     private Player _player;
     private PlayerStat _stat;
 
+    // 디버그 표시용 읽기 전용 값
+    public float Damage => _stat.Damage;
+    public float AttackSpeedBonus => _stat.AttackSpeedBonus;
+    public bool IsAttackSpeedBuff => _isAttackSpeedBuff;
+    public bool IsPierceBuff => _isPierceBuff;
+    public bool IsCritBuff => _isCritBuff;
+
     private void Awake()
     {
         _player = GetComponent<Player>();
@@ -125,5 +132,27 @@ public class PlayerFire : MonoBehaviour
     {
         _stat.ResetAttackBonus();
         _fireTimer = 0f;
+    }
+
+    // 임시 버프 토글 (디버그 단축키용)
+    public void SetAttackSpeedBuff(bool isOn)
+    {
+        _isAttackSpeedBuff = isOn;
+    }
+
+    public void SetPierceBuff(bool isOn)
+    {
+        _isPierceBuff = isOn;
+    }
+
+    public void SetCritBuff(bool isOn)
+    {
+        _isCritBuff = isOn;
+    }
+
+    // 테스트 씬 생성기에서 투사체 프리팹을 지정할 때 사용
+    public void SetBulletPrefab(GameObject bulletPrefab)
+    {
+        _bulletPrefab = bulletPrefab;
     }
 }

@@ -14,6 +14,9 @@ public class PlayerMove : MonoBehaviour
     private Player _player;
     private PlayerStat _stat;
 
+    // 디버그 표시용 읽기 전용 값
+    public float MoveSpeed => _stat.MoveSpeed;
+
     private void Awake()
     {
         _controller = GetComponent<CharacterController>();
@@ -50,6 +53,12 @@ public class PlayerMove : MonoBehaviour
         float slowRate = _player != null && _player.IsMoveSlowed ? _stat.MoveSlowRate : 1f;
         Vector3 velocity = direction * _currentSpeed * slowRate * Time.deltaTime;
         _controller.Move(velocity);
+    }
+
+    // 테스트 씬 생성기에서 카메라를 지정할 때 사용
+    public void SetCameraTransform(Transform cameraTransform)
+    {
+        _cameraTransform = cameraTransform;
     }
 
     public Transform GetCameraTransform()
