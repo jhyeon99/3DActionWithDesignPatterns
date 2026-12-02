@@ -26,6 +26,25 @@ public class PlayerMove : MonoBehaviour
         _currentSpeed = _stat.MoveSpeed;
     }
 
+    private void OnEnable()
+    {
+        _stat.Changed += OnStatsChanged;
+    }
+
+    private void OnDisable()
+    {
+        _stat.Changed -= OnStatsChanged;
+    }
+
+    // 버프·디버프로 이동 속도가 바뀌면 반영한다. 회피 중에는 회피가 끝날 때 반영된다.
+    private void OnStatsChanged()
+    {
+        if (!_isDodge)
+        {
+            _currentSpeed = _stat.MoveSpeed;
+        }
+    }
+
     private void Update()
     {
         // 기절 중에는 이동/회피 불가

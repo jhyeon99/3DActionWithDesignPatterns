@@ -62,6 +62,25 @@ public class Player : MonoBehaviour
         _startPosition = transform.position;
     }
 
+    private void OnEnable()
+    {
+        _stat.Changed += OnStatsChanged;
+    }
+
+    private void OnDisable()
+    {
+        _stat.Changed -= OnStatsChanged;
+    }
+
+    // 버프·디버프로 최대 체력이 줄면 현재 체력도 그 안으로 맞춘다.
+    private void OnStatsChanged()
+    {
+        if (_currentHp > _stat.MaxHp)
+        {
+            _currentHp = _stat.MaxHp;
+        }
+    }
+
     private void Start()
     {
         _currentHp = _stat.MaxHp;
