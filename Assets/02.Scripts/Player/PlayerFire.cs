@@ -37,7 +37,7 @@ public class PlayerFire : MonoBehaviour
     private void Awake()
     {
         _player = GetComponent<Player>();
-        _stat = GetComponent<PlayerStat>();
+        _stat = PlayerStat.GetOrAdd(gameObject);
     }
 
     private void Update()

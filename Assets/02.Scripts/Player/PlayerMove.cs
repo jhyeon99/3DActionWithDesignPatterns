@@ -21,7 +21,7 @@ public class PlayerMove : MonoBehaviour
     {
         _controller = GetComponent<CharacterController>();
         _player = GetComponent<Player>();
-        _stat = GetComponent<PlayerStat>();
+        _stat = PlayerStat.GetOrAdd(gameObject);
 
         _currentSpeed = _stat.MoveSpeed;
     }

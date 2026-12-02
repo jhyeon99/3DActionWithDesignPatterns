@@ -58,7 +58,7 @@ public class Player : MonoBehaviour
 
     private void Awake()
     {
-        _stat = GetComponent<PlayerStat>();
+        _stat = PlayerStat.GetOrAdd(gameObject);
         _startPosition = transform.position;
     }
 

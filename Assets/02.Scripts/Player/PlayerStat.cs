@@ -67,6 +67,19 @@ public class PlayerStat : MonoBehaviour
     public float DodgeTime => _dodgeTime;
     public float JumpSpeed => _jumpSpeed;
 
+    // [RequireComponent]는 이미 씬에 있는 오브젝트에는 PlayerStat을 자동으로 붙이지 않는다.
+    // 빠져 있으면 기본값으로 붙이고 경고를 남긴다.
+    public static PlayerStat GetOrAdd(GameObject owner)
+    {
+        if (owner.TryGetComponent(out PlayerStat stat))
+        {
+            return stat;
+        }
+
+        Debug.LogWarning($"{owner.name}: PlayerStat이 없어 기본값으로 추가했습니다. 씬에서 PlayerStat 컴포넌트를 붙여 주세요.", owner);
+        return owner.AddComponent<PlayerStat>();
+    }
+
     // 증강: 최대 체력 +amount
     public void UpgradeMaxHp(float amount)
     {
