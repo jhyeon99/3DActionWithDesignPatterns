@@ -192,17 +192,18 @@ public static class TestSceneBuilder
         GameObject managerObject = new GameObject("GameManager");
         GameManager manager = managerObject.AddComponent<GameManager>();
 
-        // 게임 UI
-        manager.CurrentTimeText = CreateText(canvasTransform, "CurrentTimeText", "00:00", 44, TextAlignmentOptions.Center,
+        // 게임 UI (HUD는 Canvas의 HudView가 이벤트를 구독해 갱신한다)
+        TextMeshProUGUI currentTimeText = CreateText(canvasTransform, "CurrentTimeText", "00:00", 44, TextAlignmentOptions.Center,
             new Vector2(0.5f, 1f), new Vector2(0f, -40f), new Vector2(300f, 60f));
-        manager.LevelText = CreateText(canvasTransform, "LevelText", "1", 40, TextAlignmentOptions.Center,
+        TextMeshProUGUI levelText = CreateText(canvasTransform, "LevelText", "1", 40, TextAlignmentOptions.Center,
             new Vector2(0.5f, 1f), new Vector2(-360f, -100f), new Vector2(100f, 50f));
-        manager.ExperienceText = CreateText(canvasTransform, "ExperienceText", "0 / 100", 24, TextAlignmentOptions.Center,
+        TextMeshProUGUI experienceText = CreateText(canvasTransform, "ExperienceText", "0 / 100", 24, TextAlignmentOptions.Center,
             new Vector2(0.5f, 1f), new Vector2(0f, -132f), new Vector2(300f, 30f));
-        manager.ScoreText = CreateText(canvasTransform, "ScoreText", "0", 44, TextAlignmentOptions.Right,
+        TextMeshProUGUI scoreText = CreateText(canvasTransform, "ScoreText", "0", 44, TextAlignmentOptions.Right,
             new Vector2(1f, 1f), new Vector2(-40f, -40f), new Vector2(300f, 60f));
-        manager.ExperienceSlider = CreateSlider(canvasTransform, "ExperienceSlider",
+        Slider experienceSlider = CreateSlider(canvasTransform, "ExperienceSlider",
             new Vector2(0.5f, 1f), new Vector2(0f, -100f), new Vector2(600f, 24f));
+        CreateHudView(canvasObject, currentTimeText, experienceText, scoreText, experienceSlider, levelText);
 
         // 증강 선택 패널
         manager.UpgradePanel = CreatePanel(canvasTransform, "UpgradePanel", 0.75f);
@@ -240,6 +241,33 @@ public static class TestSceneBuilder
         manager.UpgradePanel.SetActive(false);
         manager.GameOverPanel.SetActive(false);
         manager.PausePanel.SetActive(false);
+    }
+
+    // Canvas에 HudView를 붙이고, private [SerializeField] 필드는 SerializedObject로 연결한다.
+    private static void CreateHudView(GameObject canvasObject, TextMeshProUGUI currentTimeText, TextMeshProUGUI experienceText,
+        TextMeshProUGUI scoreText, Slider experienceSlider, TextMeshProUGUI levelText)
+    {
+        HudView hudView = canvasObject.AddComponent<HudView>();
+        SerializedObject serializedHud = new SerializedObject(hudView);
+        SetObjectReference(serializedHud, "currentTimeText", currentTimeText);
+        SetObjectReference(serializedHud, "experienceText", experienceText);
+        SetObjectReference(serializedHud, "scoreText", scoreText);
+        SetObjectReference(serializedHud, "experienceSlider", experienceSlider);
+        SetObjectReference(serializedHud, "levelText", levelText);
+        serializedHud.ApplyModifiedPropertiesWithoutUndo();
+    }
+
+    // 필드 이름이 바뀌어 연결이 조용히 빠지는 일이 없도록, 못 찾으면 에러를 남긴다.
+    private static void SetObjectReference(SerializedObject serializedObject, string fieldName, Object value)
+    {
+        SerializedProperty property = serializedObject.FindProperty(fieldName);
+        if (property == null)
+        {
+            Debug.LogError($"[TestSceneBuilder] {serializedObject.targetObject.GetType().Name}.{fieldName} field not found.");
+            return;
+        }
+
+        property.objectReferenceValue = value;
     }
 
     private static TextMeshProUGUI CreateText(Transform parent, string name, string text, float fontSize,
