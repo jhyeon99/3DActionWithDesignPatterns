@@ -22,6 +22,9 @@ public abstract class MonsterBase : MonoBehaviour
     private Slider _healthBar;
     private float _lastAttackTime = float.NegativeInfinity;
 
+    private IMonsterState _currentState;
+    private bool _isChangingState;
+
     protected virtual void Awake()
     {
         _health = _maxHealth;
@@ -35,6 +38,9 @@ public abstract class MonsterBase : MonoBehaviour
     private void Start()
     {
         FindTarget();
+
+        // 초기 상태가 있는 몬스터만 상태 경로를 사용한다 (null 이면 무시되어 Move 경로 유지)
+        ChangeState(GetInitialState());
     }
 
     private void Update()
@@ -54,7 +60,16 @@ public abstract class MonsterBase : MonoBehaviour
         }
 
         _direction = _target.position - transform.position;
-        Move();
+
+        // 상태가 있으면 상태 Tick 만, 없으면 기존 Move 만 실행 (동시 실행 방지)
+        if (_currentState != null)
+        {
+            _currentState.Tick();
+        }
+        else
+        {
+            Move(); // TODO(임시 연결): 모든 몬스터가 상태로 전환되면 제거
+        }
     }
 
     private void OnCollisionStay(Collision collision)
@@ -70,8 +85,40 @@ public abstract class MonsterBase : MonoBehaviour
     }
 
     // ===== 자식 클래스가 구현해야 하는 단계 =====
-    protected abstract void Move();
     protected abstract void Attack(Player player);
+
+    // 상태 패턴을 사용하는 몬스터는 시작 상태를 반환한다. null 이면 기존 Move 경로를 사용한다.
+    protected virtual IMonsterState GetInitialState() => null;
+
+    // TODO(임시 연결): 아직 상태로 전환되지 않은 몬스터(Dash, Debuff)용 기존 경로.
+    // 전환이 끝나면 이 메서드와 Update 의 Move() 호출을 제거한다.
+    protected virtual void Move() { }
+
+    // ===== 상태 전환 =====
+    // 순서: 기존 상태 Exit -> 현재 상태 교체 -> 새 상태 Enter
+    // 호출한 상태의 Tick 은 호출 직후 return 해야 한다 (전환 후 이전 상태가 행동을 이어가지 않도록).
+    protected void ChangeState(IMonsterState next)
+    {
+        if (next == null || next == _currentState) return;
+
+        if (_isChangingState)
+        {
+            Debug.LogWarning($"{name}: Enter/Exit 중 ChangeState 호출은 무시됩니다.");
+            return;
+        }
+
+        _isChangingState = true;
+        try
+        {
+            _currentState?.Exit();
+            _currentState = next;
+            _currentState.Enter();
+        }
+        finally
+        {
+            _isChangingState = false;
+        }
+    }
 
     // ===== 공통 처리 =====
     public void TakeDamage(float damage)
@@ -117,6 +164,9 @@ public abstract class MonsterBase : MonoBehaviour
     {
         Vector3 moveDirection = _direction.normalized;
         moveDirection.y = 0f;
+
+        // 수평 방향이 0 에 가까우면(타깃 바로 위/아래 등) 잘못된 회전을 막기 위해 이동하지 않는다
+        if (moveDirection.sqrMagnitude < 0.0001f) return;
 
         transform.rotation = Quaternion.LookRotation(moveDirection);
         transform.Translate(
