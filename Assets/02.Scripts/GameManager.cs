@@ -32,12 +32,15 @@ public class GameManager : MonoBehaviour
     [SerializeField] public TMP_Text[] UpgradeLabels;
 
     [Header("게임 UI")]
+    [SerializeField] public GameObject GameOverPanel; // 게임 오버 화면
+    [SerializeField] public GameObject PausePanel; // 일시 정지 화면
+
+    // 아래 HUD 필드는 HudView가 갱신하며 GameManager는 쓰지 않는다. Editor/TestSceneBuilder가 참조해 남겨 둔다.
+    [Header("HUD (HudView로 이전됨, 사용 안 함)")]
     [SerializeField] public TextMeshProUGUI CurrentTimeText; // 경과 시간
     [SerializeField] public TextMeshProUGUI ExperienceText; // 경험치
     [SerializeField] public TextMeshProUGUI ScoreText; // 점수
     [SerializeField] public Slider ExperienceSlider; // 경험치 바
-    [SerializeField] public GameObject GameOverPanel; // 게임 오버 화면
-    [SerializeField] public GameObject PausePanel; // 일시 정지 화면
     [SerializeField] public TextMeshProUGUI LevelText; // 레벨
 
     [Header("몬스터 스폰")]
@@ -99,8 +102,6 @@ public class GameManager : MonoBehaviour
     {
         EventBus.Subscribe<EnemyKilledEvent>(HandleEnemyKilled);
         EventBus.Subscribe<ExpCollectedEvent>(HandleExpCollected);
-        EventBus.Subscribe<ScoreChangedEvent>(HandleScoreChanged);
-        EventBus.Subscribe<ExperienceChangedEvent>(HandleExperienceChanged);
         EventBus.Subscribe<LevelUpEvent>(HandleLevelUp);
     }
 
@@ -108,34 +109,17 @@ public class GameManager : MonoBehaviour
     {
         EventBus.Unsubscribe<EnemyKilledEvent>(HandleEnemyKilled);
         EventBus.Unsubscribe<ExpCollectedEvent>(HandleExpCollected);
-        EventBus.Unsubscribe<ScoreChangedEvent>(HandleScoreChanged);
-        EventBus.Unsubscribe<ExperienceChangedEvent>(HandleExperienceChanged);
         EventBus.Unsubscribe<LevelUpEvent>(HandleLevelUp);
     }
 
-    // 경험치가 바뀌면 경험치 바와 글자를 갱신한다.
-    private void HandleExperienceChanged(ExperienceChangedEvent gameEvent)
-    {
-        ExperienceSlider.maxValue = gameEvent.MaxExperience;
-        ExperienceSlider.value = gameEvent.Experience;
-        ExperienceText.text = $"{gameEvent.Experience:0} / {gameEvent.MaxExperience:0}";
-    }
-
-    // 레벨이 오르면 레벨 글자를 갱신하고, 증강 선택 창을 연다.
+    // 레벨이 오르면 증강 선택 창을 연다. (레벨 글자는 HudView가 갱신한다)
     private void HandleLevelUp(LevelUpEvent gameEvent)
     {
         PendingUpgradeCount++;
-        LevelText.text = gameEvent.Level.ToString("0");
         if (!UpgradePanel.activeSelf && IsGaming)
         {
             OpenUpgradeSelection();
         }
-    }
-
-    // 점수가 바뀌면 화면의 점수 글자를 갱신한다. (점수를 올리는 쪽은 화면을 모른다)
-    private void HandleScoreChanged(ScoreChangedEvent gameEvent)
-    {
-        ScoreText.text = gameEvent.Score.ToString("0");
     }
 
     // 적이 죽으면 점수와 처치 수를 올린다.
@@ -157,10 +141,8 @@ public class GameManager : MonoBehaviour
 
     private void Update()
     {
+        // 경과 시간 표시는 HudView가 이 값을 읽어 그린다.
         CurrentTime += Time.deltaTime;
-        int minutes = Mathf.FloorToInt(CurrentTime / 60f);
-        int seconds = Mathf.FloorToInt(CurrentTime) % 60;
-        CurrentTimeText.text = $"{minutes:00}:{seconds:00}";
 
         // 게임 일시 정지
         if (IsGameStarted && !UpgradePanel.activeSelf)
@@ -241,16 +223,7 @@ public class GameManager : MonoBehaviour
         UpgradeChoices.Clear();
         UpgradePanel.SetActive(false);
 
-        // 게임 정보 UI 초기화
-        CurrentTimeText.text = "";
-        ExperienceText.text = $"{Experience:0} / {MaxExperience:0}";
-        ScoreText.text = "0";
-        LevelText.text = Level.ToString("0");
-
-        // 경험치 초기화
-        ExperienceSlider.minValue = 0f;
-        ExperienceSlider.maxValue = MaxExperience;
-        ExperienceSlider.value = Experience;
+        // 게임 정보 UI 초기화는 HudView가 GameStartedEvent를 받아 한다.
         Debug.Log("Game Start");
 
         // 게임 종료 패널 숨김
