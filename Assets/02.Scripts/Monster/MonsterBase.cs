@@ -2,9 +2,10 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// 몬스터 공통 부모 클래스 (Template Method 패턴)
+/// 몬스터 공통 부모 클래스 (Template Method + State 패턴)
 /// Update / OnCollisionStay 의 처리 순서는 부모가 고정하고,
-/// 몬스터마다 달라지는 Move / Attack 단계만 자식 클래스에서 override 하여 구현한다.
+/// 몬스터마다 달라지는 시작 상태(GetInitialState)와 Attack 단계만 자식 클래스에서 구현한다.
+/// 이동/행동은 각 자식이 정의한 IMonsterState 가 Tick 에서 수행한다.
 /// </summary>
 public abstract class MonsterBase : MonoBehaviour
 {
@@ -39,7 +40,6 @@ public abstract class MonsterBase : MonoBehaviour
     {
         FindTarget();
 
-        // 초기 상태가 있는 몬스터만 상태 경로를 사용한다 (null 이면 무시되어 Move 경로 유지)
         ChangeState(GetInitialState());
     }
 
@@ -55,24 +55,17 @@ public abstract class MonsterBase : MonoBehaviour
 
         // 플레이어가 없으면 기본적으로 이동하지 않는다.
         // 단, 이미 시작한 동작을 저장된 목표로 끝내야 하는 상태는 타깃 없이도 Tick 한다.
-        if (_target != null || FindTarget())
+        HasTarget = _target != null || FindTarget();
+        if (HasTarget)
         {
             _direction = _target.position - transform.position;
         }
-        else if (_currentState == null || !CanTickWithoutTarget)
+        else if (!CanTickWithoutTarget)
         {
             return;
         }
 
-        // 상태가 있으면 상태 Tick 만, 없으면 기존 Move 만 실행 (동시 실행 방지)
-        if (_currentState != null)
-        {
-            _currentState.Tick();
-        }
-        else
-        {
-            Move(); // TODO(임시 연결): 모든 몬스터가 상태로 전환되면 제거
-        }
+        _currentState?.Tick();
     }
 
     private void OnCollisionStay(Collision collision)
@@ -90,16 +83,15 @@ public abstract class MonsterBase : MonoBehaviour
     // ===== 자식 클래스가 구현해야 하는 단계 =====
     protected abstract void Attack(Player player);
 
-    // 상태 패턴을 사용하는 몬스터는 시작 상태를 반환한다. null 이면 기존 Move 경로를 사용한다.
-    protected virtual IMonsterState GetInitialState() => null;
+    // 몬스터의 시작 상태
+    protected abstract IMonsterState GetInitialState();
 
     // 현재 상태 / 타깃 소실 시에도 Tick 해야 하는지 (기본: 타깃이 없으면 Tick 하지 않음)
     protected IMonsterState CurrentState => _currentState;
     protected virtual bool CanTickWithoutTarget => false;
 
-    // TODO(임시 연결): 아직 상태로 전환되지 않은 몬스터(Debuff)용 기존 경로.
-    // 전환이 끝나면 이 메서드와 Update 의 Move() 호출을 제거한다.
-    protected virtual void Move() { }
+    // 이번 프레임에 유효한 타깃이 있는지 (없으면 _direction 은 마지막 값이므로 신뢰하지 않는다)
+    protected bool HasTarget { get; private set; }
 
     // ===== 상태 전환 =====
     // 순서: 기존 상태 Exit -> 현재 상태 교체 -> 새 상태 Enter
