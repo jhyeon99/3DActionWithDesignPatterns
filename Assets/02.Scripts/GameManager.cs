@@ -35,14 +35,6 @@ public class GameManager : MonoBehaviour
     [SerializeField] public GameObject GameOverPanel; // 게임 오버 화면
     [SerializeField] public GameObject PausePanel; // 일시 정지 화면
 
-    // 아래 HUD 필드는 HudView가 갱신하며 GameManager는 쓰지 않는다. Editor/TestSceneBuilder가 참조해 남겨 둔다.
-    [Header("HUD (HudView로 이전됨, 사용 안 함)")]
-    [SerializeField] public TextMeshProUGUI CurrentTimeText; // 경과 시간
-    [SerializeField] public TextMeshProUGUI ExperienceText; // 경험치
-    [SerializeField] public TextMeshProUGUI ScoreText; // 점수
-    [SerializeField] public Slider ExperienceSlider; // 경험치 바
-    [SerializeField] public TextMeshProUGUI LevelText; // 레벨
-
     [Header("몬스터 스폰")]
     [SerializeField] public GameObject[] MonsterPrefabs;
     [SerializeField] public Transform[] SpawnPoints;
