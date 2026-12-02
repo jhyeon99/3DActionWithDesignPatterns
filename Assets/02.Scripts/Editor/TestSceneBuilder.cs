@@ -121,13 +121,12 @@ public static class TestSceneBuilder
 
         Player playerComponent = player.AddComponent<Player>();
         // GameManager의 테스트 키(1~4)와 겹치지 않게 변경
-        playerComponent.HealKey = KeyCode.H;
-        playerComponent.DamageKey = KeyCode.J;
+        playerComponent.SetTestKeys(KeyCode.H, KeyCode.J);
 
         player.AddComponent<PlayerMove>();
 
         PlayerFire fire = player.AddComponent<PlayerFire>();
-        fire.BulletPrefab = bulletPrefab;
+        fire.SetBulletPrefab(bulletPrefab);
 
         return player;
     }
@@ -156,7 +155,7 @@ public static class TestSceneBuilder
         followObject.FindProperty("_target").objectReferenceValue = target;
         followObject.ApplyModifiedPropertiesWithoutUndo();
 
-        player.GetComponent<PlayerMove>().CameraTransform = cameraObject.transform;
+        player.GetComponent<PlayerMove>().SetCameraTransform(cameraObject.transform);
     }
 
     private static Transform[] CreateSpawnPoints()

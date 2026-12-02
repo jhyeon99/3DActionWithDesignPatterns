@@ -115,9 +115,9 @@ public class DebugOverlay : MonoBehaviour
 
         if (playerFire != null)
         {
-            if (Input.GetKeyDown(KeyCode.F6)) playerFire.IsPierceBuff = !playerFire.IsPierceBuff;
-            if (Input.GetKeyDown(KeyCode.F7)) playerFire.IsCritBuff = !playerFire.IsCritBuff;
-            if (Input.GetKeyDown(KeyCode.F8)) playerFire.IsAttackSpeedBuff = !playerFire.IsAttackSpeedBuff;
+            if (Input.GetKeyDown(KeyCode.F6)) playerFire.SetPierceBuff(!playerFire.IsPierceBuff);
+            if (Input.GetKeyDown(KeyCode.F7)) playerFire.SetCritBuff(!playerFire.IsCritBuff);
+            if (Input.GetKeyDown(KeyCode.F8)) playerFire.SetAttackSpeedBuff(!playerFire.IsAttackSpeedBuff);
         }
     }
 
