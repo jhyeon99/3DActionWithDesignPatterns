@@ -6,8 +6,19 @@ public class DebuffMonster : MonsterBase
     [SerializeField] private float _castTime = 2f;
     [SerializeField] private float _castCoolTime = 6f;
 
+    [Header("디버프 지속 시간 (초)")]
+    [Min(0f)]
+    [SerializeField] private float _moveSlowDuration = 3f;
+    [Min(0f)]
+    [SerializeField] private float _attackSlowDuration = 3f;
+    [Min(0f)]
+    [SerializeField] private float _stunDuration = 1f;
+
     // 시전 쿨다운 누적 시간 (몬스터별로 유지, Chase 에서만 진행하고 시전 종료 시 초기화)
     private float _castCooldownElapsed = 0f;
+
+    // 시전 완료 시 실행할 효과 후보 (Awake 에서 한 번 만들고 재사용)
+    private ISkillStrategy[] _skills;
 
     private IMonsterState _chaseState;
     private IMonsterState _castState;
@@ -15,6 +26,14 @@ public class DebuffMonster : MonsterBase
     protected override void Awake()
     {
         base.Awake();
+
+        _skills = new ISkillStrategy[]
+        {
+            new ApplyDebuffStrategy(PlayerDebuff.MoveSlow, _moveSlowDuration), // 이동 감속
+            new ApplyDebuffStrategy(PlayerDebuff.AttackSlow, _attackSlowDuration), // 공격 속도 감소
+            new ApplyDebuffStrategy(PlayerDebuff.Stun, _stunDuration), // 기절
+        };
+
         _chaseState = new ChaseState(this);
         _castState = new CastState(this);
     }
@@ -77,12 +96,14 @@ public class DebuffMonster : MonsterBase
         public void Exit() { }
     }
 
-    // 제자리에서 시전 (이동/쿨다운 진행 없음), 시전 시간이 끝나면 디버프 로그 출력 후 Chase 로 복귀
+    // 제자리에서 시전 (이동/쿨다운 진행 없음), 시전 시간이 끝나면 선택한 스킬 효과를 실행하고 Chase 로 복귀
+    // 시전 흐름(타이머, 전환)은 이 상태가, 효과 내용은 ISkillStrategy 가 맡는다.
     private class CastState : IMonsterState
     {
         private readonly DebuffMonster _owner;
         private float _elapsed;
-        private PlayerDebuff _debuff;
+        private ISkillStrategy _skill; // 이번 시전에 실행할 효과
+        private Player _target; // 이번 시전의 대상 (Enter 에서 고정, 재탐색되어도 바꾸지 않음)
 
         public CastState(DebuffMonster owner)
         {
@@ -92,7 +113,8 @@ public class DebuffMonster : MonsterBase
         public void Enter()
         {
             _elapsed = 0f;
-            _debuff = (PlayerDebuff)Random.Range(0, 3);
+            _skill = _owner._skills[Random.Range(0, _owner._skills.Length)];
+            _target = _owner.TargetPlayer;
         }
 
         public void Tick()
@@ -102,23 +124,18 @@ public class DebuffMonster : MonsterBase
             _elapsed += Time.deltaTime;
             if (_elapsed < _owner._castTime) return;
 
-            switch (_debuff)
-            {
-                case PlayerDebuff.MoveSlow: // 이속 감소
-                    Debug.Log("이감!");
-                    break;
-                case PlayerDebuff.AttackSlow: // 공속 감소
-                    Debug.Log("공감!");
-                    break;
-                case PlayerDebuff.Stun: // 기절
-                    Debug.Log("기절!");
-                    break;
-            }
+            // 대상이 사라졌거나 죽었으면 전략이 효과 적용을 생략한다. 쿨다운 초기화와 복귀는 항상 수행한다.
+            _skill.Execute(_target);
 
             _owner._castCooldownElapsed = 0f;
+            // 상태 전환이 이 Tick 의 마지막 처리다.
             _owner.ChangeState(_owner._chaseState);
         }
 
-        public void Exit() { }
+        public void Exit()
+        {
+            _skill = null;
+            _target = null;
+        }
     }
 }

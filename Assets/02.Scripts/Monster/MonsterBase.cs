@@ -20,6 +20,7 @@ public abstract class MonsterBase : MonoBehaviour
 
     private float _health;
     private Transform _target;
+    private Player _targetPlayer; // 타깃의 Player 컴포넌트 (타깃을 찾을 때 함께 캐싱)
     private Slider _healthBar;
     private float _lastAttackTime = float.NegativeInfinity;
 
@@ -93,6 +94,10 @@ public abstract class MonsterBase : MonoBehaviour
     // 이번 프레임에 유효한 타깃이 있는지 (없으면 _direction 은 마지막 값이므로 신뢰하지 않는다)
     protected bool HasTarget { get; private set; }
 
+    // 캐싱된 타깃의 Player 컴포넌트 (읽기 전용). 타깃이 없거나 Player 컴포넌트가 없으면 null.
+    // 타깃을 새로 찾을 때만 갱신되므로 매 프레임 GetComponent 를 하지 않는다.
+    protected Player TargetPlayer => _targetPlayer;
+
     // ===== 상태 전환 =====
     // 순서: 기존 상태 Exit -> 현재 상태 교체 -> 새 상태 Enter
     // 호출한 상태의 Tick 은 호출 직후 return 해야 한다 (전환 후 이전 상태가 행동을 이어가지 않도록).
@@ -125,11 +130,12 @@ public abstract class MonsterBase : MonoBehaviour
         _health -= damage;
     }
 
-    // Player 태그 오브젝트를 찾아 캐싱, 찾으면 true
+    // Player 태그 오브젝트와 그 Player 컴포넌트를 찾아 캐싱, 찾으면 true
     private bool FindTarget()
     {
         GameObject player = GameObject.FindGameObjectWithTag("Player");
         _target = player != null ? player.transform : null;
+        _targetPlayer = player != null ? player.GetComponent<Player>() : null;
         return _target != null;
     }
 
