@@ -3,16 +3,6 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-public enum UpgradeType
-{
-    AttackSpeed,
-    Damage,
-    MoveSpeed,
-    HealthUp,
-    Heal,
-    DefenseUp
-}
-
 public class GameManager : MonoBehaviour
 {
     /// <summary>
@@ -26,11 +16,11 @@ public class GameManager : MonoBehaviour
     /// </summary>
     [Header("Game Settings")]
     public float CurrentTime = 0f; // 진행 시간
-    public int Level = 1; // 레벨
-    public float Experience = 0f; // 경험치
-    public float MaxExperience = 100f; // 레벨업 경험치
-    public float Score = 0f; // 점수
-    public int KillCount = 0; // 처치 수
+    public int Level => experienceService.Level; // 레벨 (ExperienceService가 관리)
+    public float Experience => experienceService.Experience; // 경험치 (ExperienceService가 관리)
+    public float MaxExperience => experienceService.MaxExperience; // 레벨업 경험치 (ExperienceService가 관리)
+    public float Score => scoreService.Score; // 점수 (ScoreService가 관리)
+    public int KillCount => scoreService.KillCount; // 처치 수 (ScoreService가 관리)
     [Header("게임 시작 플래그")]
     public bool IsGameStarted = false;
     [Header("게임 진행 중 플래그")]
@@ -42,13 +32,8 @@ public class GameManager : MonoBehaviour
     [SerializeField] public TMP_Text[] UpgradeLabels;
 
     [Header("게임 UI")]
-    [SerializeField] public TextMeshProUGUI CurrentTimeText; // 경과 시간
-    [SerializeField] public TextMeshProUGUI ExperienceText; // 경험치
-    [SerializeField] public TextMeshProUGUI ScoreText; // 점수
-    [SerializeField] public Slider ExperienceSlider; // 경험치 바
     [SerializeField] public GameObject GameOverPanel; // 게임 오버 화면
     [SerializeField] public GameObject PausePanel; // 일시 정지 화면
-    [SerializeField] public TextMeshProUGUI LevelText; // 레벨
 
     [Header("몬스터 스폰")]
     [SerializeField] public GameObject[] MonsterPrefabs;
@@ -72,19 +57,73 @@ public class GameManager : MonoBehaviour
     public List<UpgradeType> UpgradeChoices = new();
 
     public float SpawnInterval = 5f;
-    public float MonsterSpawnTimer = 0f;
     public int PendingUpgradeCount = 0;
 
     public static GameManager Instance { get; private set; }
 
-    private Player player;
-    private PlayerFire playerFire;
-    private PlayerMove playerMove;
+    // 게임 이벤트 버스. 다른 담당은 이 버스로 이벤트를 발행/구독한다.
+    // 같은 버스를 ServiceLocator.Get<IGameEventBus>()로도 꺼낼 수 있다.
+    public IGameEventBus EventBus { get; private set; }
+
+    // GameManager는 Player 같은 구체 클래스가 아니라 계약(인터페이스)으로만 접근한다.
+    private IPlayerStatus playerStatus;
+    private IUpgradeApplier upgradeApplier;
+    private IScoreService scoreService;
+    private IExperienceService experienceService;
+
+    // 웨이브 타이머와 소환 수 계산은 WaveDirector가 맡고, 몬스터를 만드는 일은 GameManager가 한다.
+    private readonly WaveDirector waveDirector = new WaveDirector();
 
     private void Awake()
     {
         Instance = this;
+
+        // GameBootstrap이 없는 씬에서도 동작하도록 기본 서비스를 등록해 둔다.
+        GameBootstrap.RegisterDefaultServices();
+        EventBus = ServiceLocator.Get<IGameEventBus>();
+        playerStatus = ServiceLocator.Get<IPlayerStatus>();
+        upgradeApplier = ServiceLocator.Get<IUpgradeApplier>();
+        scoreService = ServiceLocator.Get<IScoreService>();
+        experienceService = ServiceLocator.Get<IExperienceService>();
+
         DontDestroyOnLoad(gameObject);
+    }
+
+    // 구독한 이벤트는 반드시 해제한다.
+    private void OnEnable()
+    {
+        EventBus.Subscribe<EnemyKilledEvent>(HandleEnemyKilled);
+        EventBus.Subscribe<ExpCollectedEvent>(HandleExpCollected);
+        EventBus.Subscribe<LevelUpEvent>(HandleLevelUp);
+    }
+
+    private void OnDisable()
+    {
+        EventBus.Unsubscribe<EnemyKilledEvent>(HandleEnemyKilled);
+        EventBus.Unsubscribe<ExpCollectedEvent>(HandleExpCollected);
+        EventBus.Unsubscribe<LevelUpEvent>(HandleLevelUp);
+    }
+
+    // 레벨이 오르면 증강 선택 창을 연다. (레벨 글자는 HudView가 갱신한다)
+    private void HandleLevelUp(LevelUpEvent gameEvent)
+    {
+        PendingUpgradeCount++;
+        if (!UpgradePanel.activeSelf && IsGaming)
+        {
+            OpenUpgradeSelection();
+        }
+    }
+
+    // 적이 죽으면 점수와 처치 수를 올린다.
+    private void HandleEnemyKilled(EnemyKilledEvent gameEvent)
+    {
+        OnMonsterKilled(gameEvent.MonsterName, gameEvent.ScoreValue);
+    }
+
+    // 경험치 구슬을 먹으면 경험치를 올린다.
+    private void HandleExpCollected(ExpCollectedEvent gameEvent)
+    {
+        ExperienceUp(gameEvent.Amount);
     }
 
     private void Start()
@@ -94,10 +133,8 @@ public class GameManager : MonoBehaviour
 
     private void Update()
     {
+        // 경과 시간 표시는 HudView가 이 값을 읽어 그린다.
         CurrentTime += Time.deltaTime;
-        int minutes = Mathf.FloorToInt(CurrentTime / 60f);
-        int seconds = Mathf.FloorToInt(CurrentTime) % 60;
-        CurrentTimeText.text = $"{minutes:00}:{seconds:00}";
 
         // 게임 일시 정지
         if (IsGameStarted && !UpgradePanel.activeSelf)
@@ -141,7 +178,7 @@ public class GameManager : MonoBehaviour
         }
 
         // 게임 오버: 플레이어 사망 시 (Test용: 4번 키로도 가능)
-        if (IsGameStarted && ResolvePlayer() != null && player.IsDead)
+        if (IsGameStarted && playerStatus.IsDead)
         {
             GameOver();
         }
@@ -154,8 +191,7 @@ public class GameManager : MonoBehaviour
         // 조건 || 몬스터의 수가 0일 때 추가
         if (IsGameStarted && IsGaming)
         {
-            MonsterSpawnTimer += Time.deltaTime;
-            if (MonsterSpawnTimer >= SpawnInterval)
+            if (waveDirector.Tick(Time.deltaTime, SpawnInterval))
             {
                 MonsterWaveStart();
             }
@@ -169,40 +205,33 @@ public class GameManager : MonoBehaviour
         IsGameStarted = true;
         IsGaming = true;
         CurrentTime = 0f;
-        Level = 1;
-        Experience = 0f;
-        MaxExperience = 100f;
+        experienceService.Reset();
         PendingUpgradeCount = 0;
-        Score = 0f;
-        KillCount = 0;
+        scoreService.Reset();
         Time.timeScale = 1;
-        MonsterSpawnTimer = SpawnInterval;
+        waveDirector.StartNow(SpawnInterval);
 
         // 증강 패널 초기화
         UpgradeChoices.Clear();
         UpgradePanel.SetActive(false);
 
-        // 게임 정보 UI 초기화
-        CurrentTimeText.text = "";
-        ExperienceText.text = $"{Experience:0} / {MaxExperience:0}";
-        ScoreText.text = "0";
-        LevelText.text = Level.ToString("0");
-
-        // 경험치 초기화
-        ExperienceSlider.minValue = 0f;
-        ExperienceSlider.maxValue = MaxExperience;
-        ExperienceSlider.value = Experience;
+        // 게임 정보 UI 초기화는 HudView가 GameStartedEvent를 받아 한다.
         Debug.Log("Game Start");
 
         // 게임 종료 패널 숨김
         GameOverPanel.SetActive(false);
 
         PausePanel.SetActive(false);
+
+        EventBus.Publish(new GameStartedEvent());
     }
 
     // 게임 종료
     public void GameOver()
     {
+        // 테스트 키(4번)로 여러 번 불려도 이벤트는 한 번만 발행한다.
+        bool wasGameStarted = IsGameStarted;
+
         GamePause();
         IsGameStarted = false;
         IsGaming = false;
@@ -210,6 +239,11 @@ public class GameManager : MonoBehaviour
         GameOverPanel.SetActive(true);
         UpgradePanel.SetActive(false);
         PausePanel.SetActive(false);
+
+        if (wasGameStarted)
+        {
+            EventBus.Publish(new GameOverEvent(CurrentTime, Score, KillCount));
+        }
     }
 
     public void GameExit()
@@ -224,51 +258,30 @@ public class GameManager : MonoBehaviour
     // 몬스터 처치 시 몬스터가 호출한다. (점수 + 처치 수)
     public void OnMonsterKilled(string monsterName, float scoreValue)
     {
-        KillCount++;
-        ScoreUp(scoreValue);
+        scoreService.AddKill(scoreValue);
         DebugStats.Log($"{monsterName} killed +{scoreValue:0} score");
     }
 
     // 적 처치 시 사용
     public void ScoreUp(float value)
     {
-        Score += value;
-        ScoreText.text = Score.ToString("0");
+        scoreService.Add(value);
     }
 
     // 적 처치 시 사용
     public void ExperienceUp(float value)
     {
-        Experience += value;
-        if (MaxExperience <= 0) return;
-        while (Experience >= MaxExperience)
-        {
-            Experience -= MaxExperience;
-            LevelUp();
-        }
-
-        ExperienceSlider.value = Experience;
-        ExperienceText.text = $"{Experience:0} / {MaxExperience:0}";
+        experienceService.Add(value);
     }
 
     public void LevelUp()
     {
-        Level++;
-        PendingUpgradeCount++;
-        MaxExperience *= 1.1f;
-        ExperienceSlider.maxValue = MaxExperience;
-        ExperienceText.text = $"{Experience:0} / {MaxExperience:0}";
-        LevelText.text = Level.ToString("0");
-        if (!UpgradePanel.activeSelf && IsGaming)
-        {
-            OpenUpgradeSelection();
-        }
+        experienceService.LevelUp();
     }
 
     public void ScoreDown(float value)
     {
-        Score = Mathf.Max(0, Score - value);
-        ScoreText.text = Score.ToString("0");
+        scoreService.Subtract(value);
     }
 
     public void GamePause()
@@ -292,16 +305,17 @@ public class GameManager : MonoBehaviour
 
     public void MonsterWaveStart()
     {
-        // 주기적으로 스폰하는 몬스터 5마리씩 증가
-        int increaseCount = Mathf.FloorToInt(CurrentTime / Mathf.Max(1f, SpawnIncreaseInterval)) * 5;
-        SpawnCount = InitialSpawnCount + increaseCount;
+        // 시간이 지날수록 소환 수가 늘어난다. (계산은 WaveDirector)
+        SpawnCount = waveDirector.GetSpawnCount(CurrentTime, InitialSpawnCount, SpawnIncreaseInterval);
         if (!IsGameStarted || !IsGaming)
             return;
 
-        MonsterSpawnTimer = 0f;
+        waveDirector.ResetTimer();
 
         if (MonsterPrefabs == null || MonsterPrefabs.Length == 0 || SpawnPoints == null || SpawnPoints.Length == 0)
             return;
+
+        EventBus.Publish(new WaveStartedEvent(SpawnCount, CurrentTime));
 
         for (int i = 0; i < SpawnCount; i++)
         {
@@ -437,24 +451,11 @@ public class GameManager : MonoBehaviour
         foreach (var exp in FindObjectsByType<Exp>(FindObjectsSortMode.None)) Destroy(exp.gameObject);
         foreach (var bullet in FindObjectsByType<PlayerBullet>(FindObjectsSortMode.None)) Destroy(bullet.gameObject);
 
-        if (ResolvePlayer() != null) player.ResetForNewRun();
-        if (playerFire == null) playerFire = FindFirstObjectByType<PlayerFire>();
-        if (playerFire != null) playerFire.ResetStats();
-        if (playerMove == null) playerMove = FindFirstObjectByType<PlayerMove>();
-        if (playerMove != null) playerMove.ResetStats();
+        playerStatus.ResetForNewRun();
+        upgradeApplier.ResetStats();
 
         DebugStats.Log("Run restarted");
         GameStart();
-    }
-
-    private Player ResolvePlayer()
-    {
-        if (player == null)
-        {
-            player = FindFirstObjectByType<Player>();
-        }
-
-        return player;
     }
 
     // 증강 패널 오픈 (랜덤 증강 선정 후 오픈)
@@ -537,41 +538,7 @@ public class GameManager : MonoBehaviour
     // 증강 적용
     public void ApplyUpgrade(UpgradeType upgradeType)
     {
-        ResolvePlayer();
-        if (playerFire == null) playerFire = FindFirstObjectByType<PlayerFire>();
-        if (playerMove == null) playerMove = FindFirstObjectByType<PlayerMove>();
-
-        switch (upgradeType)
-        {
-            case UpgradeType.AttackSpeed:
-                if (playerFire != null) playerFire.UpgradeAttackSpeed(0.15f);
-                Debug.Log("공격 속도 증가");
-                break;
-
-            case UpgradeType.Damage:
-                if (playerFire != null) playerFire.UpgradeDamage(0.2f);
-                Debug.Log("공격력 증가");
-                break;
-
-            case UpgradeType.MoveSpeed:
-                if (playerMove != null) playerMove.UpgradeMoveSpeed(0.15f);
-                Debug.Log("이동 속도 증가");
-                break;
-
-            case UpgradeType.Heal:
-                if (player != null) player.UpgradeHeal(30f);
-                Debug.Log("체력 회복");
-                break;
-
-            case UpgradeType.HealthUp:
-                if (player != null) player.UpgradeMaxHp(10f);
-                Debug.Log("최대 체력 증가");
-                break;
-            case UpgradeType.DefenseUp:
-                if (player != null) player.UpgradeDefense(10f);
-                Debug.Log("방어력 증가");
-                break;
-        }
+        upgradeApplier.Apply(upgradeType);
 
         DebugStats.Log($"Upgrade applied: {upgradeType}");
     }
