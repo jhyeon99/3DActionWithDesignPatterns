@@ -27,8 +27,13 @@ public abstract class MonsterBase : MonoBehaviour
     private IMonsterState _currentState;
     private bool _isChangingState;
 
+    // 추적 이동 계산 (Awake 에서 한 번 만들고 재사용)
+    private IMovementStrategy _movementStrategy;
+
     protected virtual void Awake()
     {
+        _movementStrategy = CreateMovementStrategy();
+
         _health = _maxHealth;
         _healthBar = GetComponentInChildren<Slider>();
 
@@ -86,6 +91,13 @@ public abstract class MonsterBase : MonoBehaviour
 
     // 몬스터의 시작 상태
     protected abstract IMonsterState GetInitialState();
+
+    // 추적 이동 전략 (기본: 직선 추적). 다른 추적 방식이 필요한 몬스터는 재정의한다.
+    // Awake 시작 시 한 번 호출되므로 자식의 Awake 에서 만든 값에 의존하지 않아야 한다.
+    protected virtual IMovementStrategy CreateMovementStrategy()
+    {
+        return new DirectChaseMovementStrategy();
+    }
 
     // 현재 상태 / 타깃 소실 시에도 Tick 해야 하는지 (기본: 타깃이 없으면 Tick 하지 않음)
     protected IMonsterState CurrentState => _currentState;
@@ -164,20 +176,10 @@ public abstract class MonsterBase : MonoBehaviour
         Destroy(gameObject);
     }
 
-    // 자식 클래스에서 공용으로 사용하는 플레이어 추적 이동
+    // 자식 클래스에서 공용으로 사용하는 플레이어 추적 이동. 계산은 이동 전략에 위임한다.
     protected void MoveTowardTarget()
     {
-        Vector3 moveDirection = _direction.normalized;
-        moveDirection.y = 0f;
-
-        // 수평 방향이 0 에 가까우면(타깃 바로 위/아래 등) 잘못된 회전을 막기 위해 이동하지 않는다
-        if (moveDirection.sqrMagnitude < 0.0001f) return;
-
-        transform.rotation = Quaternion.LookRotation(moveDirection);
-        transform.Translate(
-            Vector3.forward * _moveSpeed * Time.deltaTime,
-            Space.Self
-        );
+        _movementStrategy.Move(transform, _direction, _moveSpeed, Time.deltaTime);
     }
 
     // 지정한 위치로 한 프레임 분량(speed * deltaTime)만큼 이동한다. 타깃 없이도 사용 가능 (돌진용).
