@@ -1,85 +1,106 @@
 using System;
-using System.Collections.Generic;
+using UnityEngine;
 
-public partial class DamageReceiver : IDamageable
+public class DamageReceiver : IDamageable
 {
-    private readonly string _name;
-    private readonly Func<float> _getDefense;
-    private readonly HealthStore _health;
-    private readonly DuplicateHitHandler _duplicate;
-    private readonly DamageHandler _head;
+    private readonly float _maxHp;
+    private readonly DamageHandler _chain;
+    private float _hp;
+    private bool _isDead;
 
-    public event Action<IReadOnlyList<string>> OnLogged;
+    public float Hp => _hp;
+    public bool IsDead => _isDead;
 
-    public float Hp => _health.Hp;
-    public float MaxHp => _health.MaxHp;
-    public float Shield => _health.Shield;
-    public bool IsDead => _health.IsDead;
+    public event Action<float, float> OnHealthChanged;
+    public event Action OnDied;
 
-    public DamageReceiver(string name, float maxHp, Func<float> getDefense)
+    public DamageReceiver(float maxHp, Func<float> getDefense)
     {
-        _name = name;
-        _getDefense = getDefense ?? (() => 0f);
-        _health = new HealthStore(maxHp);
-
-        _duplicate = new DuplicateHitHandler();
-        _head = _duplicate;
-        _duplicate
-            .SetNext(new AttackHandler())
-            .SetNext(new DefenseHandler())
-            .SetNext(new ShieldHandler())
-            .SetNext(new HpHandler());
+        _maxHp = maxHp;
+        _hp = maxHp;
+        _chain = new DefenseHandler(getDefense);
+        _chain.SetNext(new HpHandler(this));
     }
 
-    public DamageResult TakeHit(HitRequest hit)
+    public void TakeDamage(float damage)
     {
-        if (_health.IsDead)
+        if (_isDead)
         {
-            return new DamageResult(0f, 0f, true, "이미 사망");
+            return;
         }
 
-        var ctx = new DamageContext(hit, _health, _getDefense());
-        ctx.Log.Add($"[Hit] #{hit.SourceId} → {_name}");
-        _head.Handle(ctx);
-        OnLogged?.Invoke(ctx.Log);
-        return ctx.ToResult();
-    }
+        DamageContext context = new DamageContext { RawDamage = damage, Damage = damage };
+        _chain.Handle(context);
 
-    public void Heal(float amount) => _health.Heal(amount);
-    public void AddShield(float amount) => _health.AddShield(amount);
-    public void SetMaxHp(float maxHp, bool refill) => _health.SetMaxHp(maxHp, refill);
-
-    public void ResetForReuse()
-    {
-        _health.Reset();
-        _duplicate.Clear();
+        DebugStats.Log(
+            $"Hit {context.RawDamage:0.#} -> def {context.Defense:0.#}% -> {context.Damage:0.#} (HP {_hp:0.#})");
     }
 
     private class DamageContext
     {
-        public HitRequest Hit { get; }
-        public HealthStore Health { get; }
-        public float DefensePercent { get; }
-        public List<string> Log { get; } = new List<string>();
-        public float Damage { get; set; }
-        public float AppliedDamage { get; set; }
-        public bool Stopped { get; private set; }
-        public string StopReason { get; private set; }
+        public float RawDamage;
+        public float Defense;
+        public float Damage;
+    }
 
-        public DamageContext(HitRequest hit, HealthStore health, float defensePercent)
+    private abstract class DamageHandler
+    {
+        private DamageHandler _next;
+
+        public void SetNext(DamageHandler next)
         {
-            Hit = hit;
-            Health = health;
-            DefensePercent = defensePercent;
+            _next = next;
         }
 
-        public void Stop(string reason)
+        public void Handle(DamageContext context)
         {
-            Stopped = true;
-            StopReason = reason;
-            Log.Add($"  → 중단: {reason}");
+            Process(context);
+            _next?.Handle(context);
         }
 
-        public DamageResult ToResult() => new DamageResult(AppliedDamage, Health.Hp, Health.IsDead, StopReason);
+        protected abstract void Process(DamageContext context);
+    }
+
+    private class DefenseHandler : DamageHandler
+    {
+        private readonly Func<float> _getDefense;
+
+        public DefenseHandler(Func<float> getDefense)
+        {
+            _getDefense = getDefense;
+        }
+
+        protected override void Process(DamageContext context)
+        {
+            context.Defense = Mathf.Min(_getDefense(), 100f);
+            context.Damage = Mathf.Max(0f, context.Damage * (1f - context.Defense / 100f));
+        }
+    }
+
+    private class HpHandler : DamageHandler
+    {
+        private readonly DamageReceiver _receiver;
+
+        public HpHandler(DamageReceiver receiver)
+        {
+            _receiver = receiver;
+        }
+
+        protected override void Process(DamageContext context)
+        {
+            if (context.Damage <= 0f)
+            {
+                return;
+            }
+
+            _receiver._hp = Mathf.Max(0f, _receiver._hp - context.Damage);
+            _receiver.OnHealthChanged?.Invoke(_receiver._hp, _receiver._maxHp);
+
+            if (_receiver._hp <= 0f)
+            {
+                _receiver._isDead = true;
+                _receiver.OnDied?.Invoke();
+            }
+        }
     }
 }

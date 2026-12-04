@@ -1,60 +1,102 @@
-using System.Collections.Generic;
 using UnityEngine;
 
 public class DamageChainSandbox : MonoBehaviour
 {
-    [Header("대상")]
     [SerializeField] private float _maxHp = 100f;
     [SerializeField] private float _defensePercent = 15f;
-
-    [Header("공격")]
     [SerializeField] private float _damage = 20f;
-    [SerializeField] private bool _isCritical = false;
-    [SerializeField] private float _shield = 30f;
 
     private DamageReceiver _target;
-    private int _nextSourceId = 1;
+    private int _total;
+    private int _passed;
 
-    private void Awake() => CreateTarget();
-
-    private void CreateTarget()
+    private void Start()
     {
-        _target = new DamageReceiver("Fake몬스터", _maxHp, () => _defensePercent);
-        _target.OnLogged += Print;
+        _target = new DamageReceiver(_maxHp, () => _defensePercent);
+
+        if (_maxHp != 100f || _defensePercent != 15f || _damage != 20f)
+        {
+            Debug.Log("Inspector 값이 기본값과 달라 자동 검사를 건너뜁니다.");
+            return;
+        }
+
+        TestDefense();
+        TestNoDefense();
+        TestDeathAndAfter();
+
+        Debug.Log($"{_total}개 중 {_passed}개 통과");
     }
 
-    private static void Print(IReadOnlyList<string> log) => Debug.Log(string.Join("\n", log));
-
-    [ContextMenu("1. 피격")]
-    private void Hit() => Run(new HitRequest(_nextSourceId++, _damage, _isCritical));
-
-    [ContextMenu("2. 같은 총알로 두 번")]
-    private void DuplicateHit()
+    private void TestDefense()
     {
-        int id = _nextSourceId++;
-        Run(new HitRequest(id, _damage, _isCritical));
-        Run(new HitRequest(id, _damage, _isCritical));
+        DamageReceiver receiver = new DamageReceiver(_maxHp, () => _defensePercent);
+        int changed = 0;
+        receiver.OnHealthChanged += (hp, maxHp) => changed++;
+
+        receiver.TakeDamage(_damage);
+
+        Check("피해 20, 방어 15% → HP 83", 83f, receiver.Hp);
+        Check("피해 20, 방어 15% → OnHealthChanged 1회", 1f, changed);
     }
 
-    [ContextMenu("3. 보호막 추가 후 피격")]
-    private void ShieldHit()
+    private void TestNoDefense()
     {
-        if (_target == null) CreateTarget();
-        _target.AddShield(_shield);
-        Run(new HitRequest(_nextSourceId++, _damage, _isCritical));
+        DamageReceiver receiver = new DamageReceiver(_maxHp, () => 0f);
+
+        receiver.TakeDamage(_damage);
+
+        Check("방어 0인 대상에 피해 20 → HP 80", 80f, receiver.Hp);
     }
 
-    [ContextMenu("4. 처음부터 다시 (Inspector 값 반영)")]
-    private void ResetTarget()
+    private void TestDeathAndAfter()
     {
-        CreateTarget();
-        Debug.Log($"초기화: HP {_target.Hp}, 방어 {_defensePercent}%");
+        DamageReceiver receiver = new DamageReceiver(_maxHp, () => _defensePercent);
+        int changed = 0;
+        int died = 0;
+        receiver.OnHealthChanged += (hp, maxHp) => changed++;
+        receiver.OnDied += () => died++;
+
+        receiver.TakeDamage(1000f);
+
+        Check("큰 피해로 사망 → IsDead true", true, receiver.IsDead);
+        Check("큰 피해로 사망 → OnDied 1회", 1f, died);
+
+        receiver.TakeDamage(_damage);
+
+        Check("사망 후 피해 → HP 변화 없음", 0f, receiver.Hp);
+        Check("사망 후 피해 → OnHealthChanged 추가 호출 없음", 1f, changed);
+        Check("사망 후 피해 → OnDied 추가 호출 없음", 1f, died);
     }
 
-    private void Run(HitRequest hit)
+    private void Check(string description, float expected, float actual)
     {
-        if (_target == null) CreateTarget();
-        DamageResult result = _target.TakeHit(hit);
-        Debug.Log($"결과: 깎인 HP {result.AppliedDamage:0.#}, 남은 HP {result.RemainingHp:0.#}, 사망 {result.IsDead}, 중단 {result.StopReason ?? "없음"}");
+        Report(description, Mathf.Approximately(expected, actual), expected, actual);
+    }
+
+    private void Check(string description, bool expected, bool actual)
+    {
+        Report(description, expected == actual, expected, actual);
+    }
+
+    private void Report(string description, bool passed, object expected, object actual)
+    {
+        _total++;
+
+        if (passed)
+        {
+            _passed++;
+            Debug.Log($"[PASS] {description}");
+        }
+        else
+        {
+            Debug.Log($"[FAIL] {description} (기대 {expected}, 실제 {actual})");
+        }
+    }
+
+    [ContextMenu("피격")]
+    private void Hit()
+    {
+        _target.TakeDamage(_damage);
+        Debug.Log($"HP {_target.Hp:0.#}, IsDead {_target.IsDead}");
     }
 }
