@@ -1,133 +1,147 @@
-using System.Collections;
-using Unity.VisualScripting;
 using UnityEngine;
-using UnityEngine.UI;
 
-public class DashMonster : MonoBehaviour
+// 상태 흐름: Chase -> Charge -> Dash -> Chase
+public class DashMonster : MonsterBase
 {
-    public float moveSpeed = 1.5f;
-    public float DashSpeed = 5f;
-    public float DashRange = 10f;
-    public float DashRecognizeRange = 5f;
-    public float health = 50f;
-    public float maxHealth = 50f;
-    public float attackDamage = 20f;
-    public float attackElapsed = 0f;
-    public float attackInterval = 0.5f;
-    public Transform target;
-    public Vector3 direction;
-    public Slider healthBar;
-    public Coroutine DashCoroutine;
-    public GameObject ExpPrefab;
+    private const float ArriveDistance = 0.2f;
+    private const float MaxDashTimeMultiplier = 1.5f; // 막혀서 도착하지 못해도 끝나도록 여유 1.5배
 
-    private void Awake()
+    [SerializeField] private float _dashSpeed = 5f;
+    [SerializeField] private float _dashRange = 10f;
+    [SerializeField] private float _dashChargeTime = 2f; // 돌진 전 대기 시간
+
+    // Charge 진입 시 확정되어 Dash 로 전달되는 돌진 정보 (몬스터마다 독립)
+    private Vector3 _dashEndPosition;
+    private float _maxDashTime;
+
+    private IMonsterState _chaseState;
+    private IMonsterState _chargeState;
+    private IMonsterState _dashState;
+
+    protected override void Awake()
     {
-        health = maxHealth;
-
-        healthBar = GetComponentInChildren<Slider>();
-
-        // 체력바 위치 조정
-        healthBar.transform.position = transform.position + Vector3.up * 1.5f;
-        healthBar.value = health / maxHealth;
+        base.Awake();
+        _chaseState = new ChaseState(this);
+        _chargeState = new ChargeState(this);
+        _dashState = new DashState(this);
     }
 
-    // Player의 Transform 방향으로 이동
-    public void Update()
+    protected override IMonsterState GetInitialState()
     {
-        target = GameObject.FindGameObjectWithTag("Player").transform;
+        return _chaseState;
+    }
 
-        if (health <= 0)
+    // 추적 중이 아닐 때(Charge / Dash)는 타깃이 사라져도 저장한 목표로 끝까지 진행한다.
+    protected override bool CanTickWithoutTarget => CurrentState != _chaseState;
+
+    protected override void Attack(Player player)
+    {
+        Debug.Log("플레이어 공격!");
+        player.TakeDamage(_attackDamage);
+    }
+
+    // 플레이어 방향으로 이동, 돌진 범위 안이면 Charge 로 전환
+    private class ChaseState : IMonsterState
+    {
+        private readonly DashMonster _owner;
+
+        public ChaseState(DashMonster owner)
         {
-            int random = Random.Range(1, 5);
+            _owner = owner;
+        }
 
-            for (int i = 0; i < random; i++)
+        public void Enter() { }
+
+        public void Tick()
+        {
+            if (_owner._direction.magnitude < _owner._dashRange)
             {
-                Instantiate(ExpPrefab, transform.position, transform.rotation);
+                _owner.ChangeState(_owner._chargeState);
+                return;
             }
 
-            Destroy(gameObject);
-            return;
+            _owner.MoveTowardTarget();
         }
 
-        healthBar.transform.forward = Camera.main.transform.forward;
-        healthBar.value = health / maxHealth;
-
-        direction = target.position - transform.position;
-
-        Vector3 moveDirection = direction.normalized;
-        moveDirection.y = 0f;
-
-        // 플레이어와의 거리가 돌진 인식 범위보다 작아지면 돌진 수행
-        if (direction.magnitude < DashRange && DashCoroutine == null)
-        {
-            DashCoroutine = StartCoroutine(Dash(moveDirection, direction.magnitude));
-            return;
-        }
-
-        // 돌진 중에는 이동하지 않도록
-        if (DashCoroutine != null)
-        {
-            return;
-        }
-
-        transform.rotation = Quaternion.LookRotation(moveDirection);
-        transform.Translate(
-            Vector3.forward * moveSpeed * Time.deltaTime,
-            Space.Self
-        );
+        public void Exit() { }
     }
 
-    public IEnumerator Dash(Vector3 direction, float distance)
+    // 돌진 방향/도착 위치를 확정하고 제자리에서 준비한다 (이동 없음)
+    private class ChargeState : IMonsterState
     {
-        Debug.Log("저돌맹진!!");
+        private readonly DashMonster _owner;
+        private float _elapsed;
 
-        Vector3 endPosition = transform.position + direction * distance;
-        Vector3 dashDirection = endPosition - transform.position;
-        dashDirection.Normalize();
-
-        yield return new WaitForSeconds(2f);
-
-        // 돌진 거리만큼 이동하면 종료하도록
-        while (Vector3.Distance(transform.position, endPosition) > 0.2f)
+        public ChargeState(DashMonster owner)
         {
-            transform.position = Vector3.MoveTowards(
-                transform.position,
-                endPosition,
-                DashSpeed * Time.deltaTime
-            );
-            yield return null;
+            _owner = owner;
         }
 
-        Debug.Log("저돌맹진 종료!!");
-
-        DashCoroutine = null;
-    }
-
-    public void OnCollisionStay(Collision collision)
-    {
-        attackElapsed += Time.deltaTime;
-
-        if (collision.gameObject.tag == "Player")
+        public void Enter()
         {
-            GameObject gameObject = collision.gameObject;
+            Debug.Log("저돌맹진!!");
+            _elapsed = 0f;
 
-            if (gameObject != null && attackElapsed >= attackInterval)
+            Vector3 direction = _owner._direction;
+            float distance = direction.magnitude;
+
+            Vector3 moveDirection = direction.normalized;
+            moveDirection.y = 0f;
+            if (moveDirection.sqrMagnitude < 0.0001f)
             {
-                Debug.Log("플레이어 공격!");
-                gameObject.GetComponent<Player>().TakeDamage(attackDamage);
-                attackElapsed = 0f;
+                moveDirection = _owner.transform.forward;
+            }
+
+            _owner._dashEndPosition = _owner.transform.position + moveDirection * distance;
+
+            // 돌진 속도가 0 이하이면 이동할 수 없으므로 최대 시간을 0 으로 두어 Dash 가 즉시 끝나게 한다.
+            _owner._maxDashTime = _owner._dashSpeed > 0f
+                ? distance / _owner._dashSpeed * MaxDashTimeMultiplier
+                : 0f;
+        }
+
+        public void Tick()
+        {
+            _elapsed += Time.deltaTime;
+            if (_elapsed >= _owner._dashChargeTime)
+            {
+                _owner.ChangeState(_owner._dashState);
             }
         }
+
+        public void Exit() { }
     }
 
-    public void TakeDamage(float damage)
+    // 확정한 위치로 이동, 도착하거나 최대 돌진 시간이 지나면 Chase 로 복귀
+    private class DashState : IMonsterState
     {
-        health -= damage;
-    }
+        private readonly DashMonster _owner;
+        private float _elapsed;
 
-    [ContextMenu("TakeDamage")]
-    public void TestTakeDamage()
-    {
-        TakeDamage(10);
+        public DashState(DashMonster owner)
+        {
+            _owner = owner;
+        }
+
+        public void Enter()
+        {
+            _elapsed = 0f;
+        }
+
+        public void Tick()
+        {
+            bool arrived = Vector3.Distance(_owner.transform.position, _owner._dashEndPosition) <= ArriveDistance;
+            if (arrived || _elapsed >= _owner._maxDashTime)
+            {
+                Debug.Log("저돌맹진 종료!!");
+                _owner.ChangeState(_owner._chaseState);
+                return;
+            }
+
+            _elapsed += Time.deltaTime;
+            _owner.MoveToPosition(_owner._dashEndPosition, _owner._dashSpeed);
+        }
+
+        public void Exit() { }
     }
 }

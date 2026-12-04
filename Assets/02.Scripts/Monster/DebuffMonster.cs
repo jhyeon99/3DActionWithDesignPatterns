@@ -1,132 +1,124 @@
-using System;
-using System.Collections;
 using UnityEngine;
-using UnityEngine.UI;
 
-public class DebuffMonster : MonoBehaviour
+// 상태 흐름: Chase -> Cast -> Chase
+public class DebuffMonster : MonsterBase
 {
-    public float moveSpeed = 1.5f;
-    public float health = 100f;
-    public float maxHealth = 100f;
-    public float attackDamage = 20f;
-    public float attackElapsed = 0f;
-    public float attackInterval = 0.5f;
-    public Transform target;
-    public Vector3 direction;
-    public Slider healthBar;
-    public float castTime = 2f;
-    public float castCoolTime = 6f;
-    public float elpased = 0f;
-    public GameObject ExpPrefab;
+    [SerializeField] private float _castTime = 2f;
+    [SerializeField] private float _castCoolTime = 6f;
 
-    public Coroutine debuffCoroutine;
+    // 시전 쿨다운 누적 시간 (몬스터별로 유지, Chase 에서만 진행하고 시전 종료 시 초기화)
+    private float _castCooldownElapsed = 0f;
 
-    private void Awake()
+    private IMonsterState _chaseState;
+    private IMonsterState _castState;
+
+    protected override void Awake()
     {
-        health = maxHealth;
-
-        healthBar = GetComponentInChildren<Slider>();
-
-        // 체력바 위치 조정
-        healthBar.transform.position = transform.position + Vector3.up * 1.5f;
-        healthBar.value = health / maxHealth;
+        base.Awake();
+        _chaseState = new ChaseState(this);
+        _castState = new CastState(this);
     }
 
-    // Player의 Transform 방향으로 이동
-    public void Update()
+    protected override IMonsterState GetInitialState()
     {
-        target = GameObject.FindGameObjectWithTag("Player").transform;
+        return _chaseState;
+    }
 
-        healthBar.transform.forward = Camera.main.transform.forward;
+    // 시전 중에는 타깃이 사라져도 시전 시간과 종료 처리는 진행한다.
+    protected override bool CanTickWithoutTarget => CurrentState == _castState;
 
-        if (health <= 0)
+    protected override void Attack(Player player)
+    {
+        Debug.Log(player.name);
+        player.TakeDamage(_attackDamage);
+    }
+
+    // 유효한 타깃이 있을 때만 수평 방향으로 바라본다 (y 성분 제거)
+    private void LookAtTarget()
+    {
+        if (!HasTarget) return;
+
+        Vector3 lookDirection = _direction;
+        lookDirection.y = 0f;
+
+        if (lookDirection.sqrMagnitude > 0.0001f)
         {
-            int random = UnityEngine.Random.Range(1, 5);
+            transform.forward = lookDirection.normalized;
+        }
+    }
 
-            for (int i = 0; i < random; i++)
+    // 쿨다운을 진행하며 플레이어 방향으로 이동, 쿨다운이 끝나면 Cast 로 전환
+    // 쿨다운은 몬스터가 들고 있으므로 Chase 재진입으로는 초기화되지 않는다.
+    private class ChaseState : IMonsterState
+    {
+        private readonly DebuffMonster _owner;
+
+        public ChaseState(DebuffMonster owner)
+        {
+            _owner = owner;
+        }
+
+        public void Enter() { }
+
+        public void Tick()
+        {
+            _owner.LookAtTarget();
+
+            if (_owner._castCooldownElapsed >= _owner._castCoolTime)
             {
-                Instantiate(ExpPrefab, transform.position, transform.rotation);
+                _owner.ChangeState(_owner._castState);
+                return;
             }
 
-            Destroy(gameObject);
-            return;
+            _owner._castCooldownElapsed += Time.deltaTime;
+            _owner.MoveTowardTarget();
         }
 
-        healthBar.value = health / maxHealth;
-
-        transform.forward = (target.position - transform.position).normalized;
-
-        if (elpased >= castCoolTime)
-        {
-            elpased = 0f;
-            debuffCoroutine = StartCoroutine(Debuff());
-        }
-
-        if (debuffCoroutine == null)
-        {
-            elpased += Time.deltaTime;
-
-            direction = target.position - transform.position;
-
-            Vector3 moveDirection = direction.normalized;
-            moveDirection.y = 0f;
-
-            transform.rotation = Quaternion.LookRotation(moveDirection);
-            transform.Translate(
-                Vector3.forward * moveSpeed * Time.deltaTime,
-                Space.Self
-            );
-        }
+        public void Exit() { }
     }
 
-    public void OnCollisionStay(Collision collision)
+    // 제자리에서 시전 (이동/쿨다운 진행 없음), 시전 시간이 끝나면 디버프 로그 출력 후 Chase 로 복귀
+    private class CastState : IMonsterState
     {
-        attackElapsed += Time.deltaTime;
+        private readonly DebuffMonster _owner;
+        private float _elapsed;
+        private PlayerDebuff _debuff;
 
-        if (collision.gameObject.tag == "Player")
+        public CastState(DebuffMonster owner)
         {
-            GameObject gameObject = collision.gameObject;
+            _owner = owner;
+        }
 
-            if (gameObject != null && attackElapsed >= attackInterval)
+        public void Enter()
+        {
+            _elapsed = 0f;
+            _debuff = (PlayerDebuff)Random.Range(0, 3);
+        }
+
+        public void Tick()
+        {
+            _owner.LookAtTarget();
+
+            _elapsed += Time.deltaTime;
+            if (_elapsed < _owner._castTime) return;
+
+            switch (_debuff)
             {
-                Debug.Log(gameObject.name);
-                gameObject.GetComponent<Player>().TakeDamage(attackDamage);
-                attackElapsed = 0f;
+                case PlayerDebuff.MoveSlow: // 이속 감소
+                    Debug.Log("이감!");
+                    break;
+                case PlayerDebuff.AttackSlow: // 공속 감소
+                    Debug.Log("공감!");
+                    break;
+                case PlayerDebuff.Stun: // 기절
+                    Debug.Log("기절!");
+                    break;
             }
-        }
-    }
 
-    public IEnumerator Debuff()
-    {
-        int randomDebuff = UnityEngine.Random.Range(1, 4);
-
-        yield return new WaitForSeconds(castTime);
-
-        switch (randomDebuff)
-        {
-            case 1: // 이속 감소
-                Debug.Log("이감!");
-                break;
-            case 2: // 공속 감소
-                Debug.Log("공감!");
-                break;
-            case 3: // 기절
-                Debug.Log("기절!");
-                break;
+            _owner._castCooldownElapsed = 0f;
+            _owner.ChangeState(_owner._chaseState);
         }
 
-        elpased = 0f;
-        debuffCoroutine = null;
-    }
-
-    public void TakeDamage(float damage)
-    {
-        health -= damage;
-    }
-
-    [ContextMenu("TakeDamage")]
-    public void TestTakeDamage()
-    {
-        health -= 10;
+        public void Exit() { }
     }
 }
