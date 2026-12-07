@@ -34,6 +34,7 @@ public class PlayerFire : MonoBehaviour
     private Player _player;
     private PlayerStat _stat;
     private ProjectileFactory _projectileFactory; // 투사체 생성은 팩토리에 맡긴다. (처음 발사할 때 만든다)
+    private ITargetingStrategy _targeting = new NearestEnemyTargeting(); // 조준 방식. SetTargetingStrategy로 교체
 
     // 디버그 표시용 읽기 전용 값
     public float Damage => _stat.Damage;
@@ -76,42 +77,11 @@ public class PlayerFire : MonoBehaviour
 
     private void Fire()
     {
-        Vector3 direction = FindTargetDirection();
+        Vector3 direction = _targeting.GetDirection(transform);
         float damage = BuildDamage();
         int remainPierce = _isPierceBuff ? _stat.PierceCount : 1;
 
         SpawnBullet(direction, damage, remainPierce);
-    }
-
-    // 가장 가까운 몬스터 쪽 방향(수평)을 구한다. 몬스터가 없으면 정면으로 쏜다.
-    private Vector3 FindTargetDirection()
-    {
-        float minDistance = float.MaxValue;
-        Vector3 targetPosition = Vector3.zero;
-
-        FindClosest(FindObjectsByType<NormalMonster>(FindObjectsSortMode.None), ref minDistance, ref targetPosition);
-        FindClosest(FindObjectsByType<DashMonster>(FindObjectsSortMode.None), ref minDistance, ref targetPosition);
-        FindClosest(FindObjectsByType<DebuffMonster>(FindObjectsSortMode.None), ref minDistance, ref targetPosition);
-
-        Vector3 direction = minDistance == float.MaxValue ? transform.forward : targetPosition - transform.position;
-        direction.y = 0;
-        direction.Normalize();
-        return direction;
-    }
-
-    // monsters 중 minDistance 보다 가까운 몬스터가 있으면 거리와 위치를 갱신한다. (y축은 무시)
-    private void FindClosest<T>(T[] monsters, ref float minDistance, ref Vector3 targetPosition) where T : Component
-    {
-        foreach (T monster in monsters)
-        {
-            Vector3 offset = monster.transform.position - transform.position;
-            float distance = Mathf.Sqrt(offset.x * offset.x + offset.z * offset.z);
-            if (distance < minDistance)
-            {
-                minDistance = distance;
-                targetPosition = monster.transform.position;
-            }
-        }
     }
 
     // 치명타 버프가 있으면 확률에 따라 치명타 배율을 곱한다.
@@ -156,6 +126,12 @@ public class PlayerFire : MonoBehaviour
     {
         _stat.ResetAttackBonus();
         _fireTimer = 0f;
+    }
+
+    // 조준 방식을 바꾼다. null이면 가장 가까운 적 조준으로 되돌린다.
+    public void SetTargetingStrategy(ITargetingStrategy targeting)
+    {
+        _targeting = targeting ?? new NearestEnemyTargeting();
     }
 
     // 임시 버프 토글 (디버그 단축키용)
