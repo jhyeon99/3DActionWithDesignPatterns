@@ -22,6 +22,7 @@ public class DamageChainSandbox : MonoBehaviour
 
         TestDefense();
         TestNoDefense();
+        TestFullDefense();
         TestDeathAndAfter();
 
         Debug.Log($"{_total}개 중 {_passed}개 통과");
@@ -46,6 +47,18 @@ public class DamageChainSandbox : MonoBehaviour
         receiver.TakeDamage(_damage);
 
         Check("방어 0인 대상에 피해 20 → HP 80", 80f, receiver.Hp);
+    }
+
+    private void TestFullDefense()
+    {
+        DamageReceiver receiver = new DamageReceiver(_maxHp, () => 100f);
+        int changed = 0;
+        receiver.OnHealthChanged += (hp, maxHp) => changed++;
+
+        receiver.TakeDamage(_damage);
+
+        Check("방어 100인 대상에 피해 20 → 방어 단계에서 멈춰 HP 100", 100f, receiver.Hp);
+        Check("방어 100인 대상에 피해 20 → OnHealthChanged 0회", 0f, changed);
     }
 
     private void TestDeathAndAfter()
