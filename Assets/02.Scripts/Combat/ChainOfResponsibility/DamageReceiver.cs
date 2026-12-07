@@ -18,22 +18,15 @@ public class DamageReceiver : IDamageable
     {
         _maxHp = maxHp;
         _hp = maxHp;
-        _chain = new DefenseHandler(getDefense);
-        _chain.SetNext(new HpHandler(this));
+        _chain = new AliveHandler(this);
+        _chain.SetNext(new DefenseHandler(getDefense))
+            .SetNext(new HpHandler(this))
+            .SetNext(new DeathHandler(this));
     }
 
     public void TakeDamage(float damage)
     {
-        if (_isDead)
-        {
-            return;
-        }
-
-        DamageContext context = new DamageContext { RawDamage = damage, Damage = damage };
-        _chain.Handle(context);
-
-        DebugStats.Log(
-            $"Hit {context.RawDamage:0.#} -> def {context.Defense:0.#}% -> {context.Damage:0.#} (HP {_hp:0.#})");
+        _chain.Handle(new DamageContext { RawDamage = damage, Damage = damage });
     }
 
     private class DamageContext
@@ -47,18 +40,36 @@ public class DamageReceiver : IDamageable
     {
         private DamageHandler _next;
 
-        public void SetNext(DamageHandler next)
+        public DamageHandler SetNext(DamageHandler next)
         {
             _next = next;
+            return next;
         }
 
         public void Handle(DamageContext context)
         {
-            Process(context);
-            _next?.Handle(context);
+            if (Process(context))
+            {
+                _next?.Handle(context);
+            }
         }
 
-        protected abstract void Process(DamageContext context);
+        protected abstract bool Process(DamageContext context);
+    }
+
+    private class AliveHandler : DamageHandler
+    {
+        private readonly DamageReceiver _receiver;
+
+        public AliveHandler(DamageReceiver receiver)
+        {
+            _receiver = receiver;
+        }
+
+        protected override bool Process(DamageContext context)
+        {
+            return !_receiver._isDead;
+        }
     }
 
     private class DefenseHandler : DamageHandler
@@ -70,10 +81,11 @@ public class DamageReceiver : IDamageable
             _getDefense = getDefense;
         }
 
-        protected override void Process(DamageContext context)
+        protected override bool Process(DamageContext context)
         {
             context.Defense = Mathf.Min(_getDefense(), 100f);
             context.Damage = Mathf.Max(0f, context.Damage * (1f - context.Defense / 100f));
+            return context.Damage > 0f;
         }
     }
 
@@ -86,21 +98,35 @@ public class DamageReceiver : IDamageable
             _receiver = receiver;
         }
 
-        protected override void Process(DamageContext context)
+        protected override bool Process(DamageContext context)
         {
-            if (context.Damage <= 0f)
-            {
-                return;
-            }
-
             _receiver._hp = Mathf.Max(0f, _receiver._hp - context.Damage);
             _receiver.OnHealthChanged?.Invoke(_receiver._hp, _receiver._maxHp);
 
+            DebugStats.Log(
+                $"Hit {context.RawDamage:0.#} -> def {context.Defense:0.#}% -> {context.Damage:0.#} (HP {_receiver._hp:0.#})");
+            return true;
+        }
+    }
+
+    private class DeathHandler : DamageHandler
+    {
+        private readonly DamageReceiver _receiver;
+
+        public DeathHandler(DamageReceiver receiver)
+        {
+            _receiver = receiver;
+        }
+
+        protected override bool Process(DamageContext context)
+        {
             if (_receiver._hp <= 0f)
             {
                 _receiver._isDead = true;
                 _receiver.OnDied?.Invoke();
             }
+
+            return true;
         }
     }
 }
