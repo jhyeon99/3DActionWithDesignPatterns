@@ -57,8 +57,8 @@ public class PlayerFire : MonoBehaviour
 
     private void Update()
     {
-        // 기절 중에는 발사 불가
-        if (_player != null && _player.IsStunned)
+        // 기절·사망 중에는 발사 불가
+        if (_player != null && (_player.IsStunned || _player.IsDead))
         {
             return;
         }
