@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using UnityEngine.Serialization;
 
@@ -42,6 +43,10 @@ public class Player : MonoBehaviour
     public bool IsMoveSlowed => _moveSlowTimer > 0f;
     public bool IsAttackSlowed => _attackSlowTimer > 0f;
     public bool IsDead => _isDead;
+
+    // 죽는 순간, 새 런으로 되살아나는 순간에 한 번씩 알린다. (PlayerMove가 이동 상태를 바꾼다)
+    public event Action Died;
+    public event Action Revived;
 
     // 디버그 표시용 읽기 전용 값
     public float CurrentHp => _currentHp;
@@ -149,6 +154,7 @@ public class Player : MonoBehaviour
             _currentHp = 0f;
             _isDead = true;
             _hpText = $"HP 0 / {_stat.MaxHp:0.#}";
+            Died?.Invoke();
             DebugStats.Log("Player dead");
         }
 
@@ -238,6 +244,8 @@ public class Player : MonoBehaviour
         {
             controller.enabled = true;
         }
+
+        Revived?.Invoke();
     }
 
     // 테스트 씬 생성기에서 임시 회복/대미지 키를 지정할 때 사용
