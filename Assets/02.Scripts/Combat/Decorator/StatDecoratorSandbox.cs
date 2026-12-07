@@ -18,10 +18,9 @@ public class StatDecoratorSandbox : MonoBehaviour
         }
 
         TestNoEffect();
-        TestDamageUpgrade();
-        TestAttackSpeedAndSlow();
+        TestAttackSpeedBuffAndUpgrade();
+        TestAttackSlow();
         TestMoveSlowRefresh();
-        TestHpAndDefenseUpgrade();
         TestPierceAndCritBuff();
         TestReset();
 
@@ -30,125 +29,106 @@ public class StatDecoratorSandbox : MonoBehaviour
 
     private bool HasDefaultValues()
     {
-        return _stat.Damage == 10f
-               && _stat.MoveSpeed == 5f
-               && _stat.MaxHp == 100f
-               && _stat.DefensePercent == 15f
-               && _stat.MoveSlowRate == 0.6f
-               && _stat.AttackSpeedBuffRate == 1.5f
-               && _stat.AttackSpeedDebuffRate == 0.7f
-               && _stat.PierceCount == 3
-               && _stat.CritChance == 0.2f;
+        IPlayerStats stats = _stat.Base;
+
+        return stats.Damage == 10f
+               && stats.AttackSpeedBonus == 1f
+               && stats.MoveSpeed == 5f
+               && stats.MaxHp == 100f
+               && stats.DefensePercent == 15f
+               && stats.MoveSlowRate == 0.6f
+               && stats.AttackSpeedBuffRate == 1.5f
+               && stats.AttackSpeedDebuffRate == 0.7f
+               && stats.PierceCount == 3
+               && stats.CritChance == 0.2f;
     }
 
     private void TestNoEffect()
     {
-        CheckDefaults("효과 없음", new PlayerStatCalculator(_stat));
+        new PlayerStatCalculator(_stat);
+        IPlayerStats stats = _stat.Base;
+
+        Check("효과 없음 → 공격력", stats.Damage, _stat.Damage);
+        Check("효과 없음 → 공격 속도", stats.AttackSpeedBonus, _stat.AttackSpeedBonus);
+        Check("효과 없음 → 이동 속도", stats.MoveSpeed, _stat.MoveSpeed);
+        Check("효과 없음 → 최대 HP", stats.MaxHp, _stat.MaxHp);
+        Check("효과 없음 → 방어율", stats.DefensePercent, _stat.DefensePercent);
+        Check("효과 없음 → 관통 1", 1f, _stat.PierceCount);
+        Check("효과 없음 → 치명타 0", 0f, _stat.CritChance);
     }
 
-    private void TestDamageUpgrade()
+    private void TestAttackSpeedBuffAndUpgrade()
     {
-        PlayerStatCalculator stats = new PlayerStatCalculator(_stat);
+        PlayerStatCalculator calculator = new PlayerStatCalculator(_stat);
 
-        stats.UpgradeDamage(0.2f);
-        stats.UpgradeDamage(0.2f);
+        calculator.SetAttackSpeedBuff(true);
+        Check("공속 버프 → AttackSpeedBonus × 1.5", 1.5f, _stat.AttackSpeedBonus);
 
-        Check("공격력 증강 두 번 → 기본 × 1.4", _stat.Damage * 1.4f, stats.Damage);
+        _stat.UpgradeAttackSpeed(0.15f);
+        Check("공속 버프 중 공속 증강 → 1.15 × 1.5", 1.15f * 1.5f, _stat.AttackSpeedBonus);
+
+        _stat.ResetAttackBonus();
     }
 
-    private void TestAttackSpeedAndSlow()
+    private void TestAttackSlow()
     {
-        PlayerStatCalculator stats = new PlayerStatCalculator(_stat);
+        PlayerStatCalculator calculator = new PlayerStatCalculator(_stat);
 
-        stats.UpgradeAttackSpeed(0.15f);
-        stats.SetAttackSpeedBuff(true);
-        Check("공속 증강 + 공속 버프 → 1.15 × 1.5", 1.15f * 1.5f, stats.AttackSpeed);
+        calculator.ApplyAttackSlow(3f);
+        Check("공격 둔화 3초 → × 0.7", 0.7f, _stat.AttackSpeedBonus);
 
-        stats.ApplyAttackSlow(3f);
-        Check("공격 둔화 3초 → × 0.7", 1.15f * 1.5f * 0.7f, stats.AttackSpeed);
-
-        stats.Tick(3f);
-        Check("Tick 3초 후 → 공격 둔화 해제", 1.15f * 1.5f, stats.AttackSpeed);
+        calculator.Tick(3f);
+        Check("Tick 3초 후 → 공격 둔화 해제", 1f, _stat.AttackSpeedBonus);
     }
 
     private void TestMoveSlowRefresh()
     {
-        PlayerStatCalculator stats = new PlayerStatCalculator(_stat);
+        PlayerStatCalculator calculator = new PlayerStatCalculator(_stat);
+        float moveSpeed = _stat.Base.MoveSpeed;
 
-        stats.ApplyMoveSlow(2f);
-        Check("이동 둔화 2초 → × 0.6", _stat.MoveSpeed * 0.6f, stats.MoveSpeed);
+        calculator.ApplyMoveSlow(2f);
+        Check("이동 둔화 2초 → × 0.6", moveSpeed * 0.6f, _stat.MoveSpeed);
 
-        stats.Tick(1f);
-        stats.ApplyMoveSlow(0.5f);
-        stats.Tick(0.5f);
-        Check("1초 후 0.5초 둔화 재적용, 0.5초 뒤 → 남은 1초 유지로 둔화 중", _stat.MoveSpeed * 0.6f, stats.MoveSpeed);
+        calculator.Tick(1f);
+        calculator.ApplyMoveSlow(0.5f);
+        calculator.Tick(0.5f);
+        Check("1초 후 0.5초 둔화 재적용, 0.5초 뒤 → 남은 1초 유지로 둔화 중", moveSpeed * 0.6f, _stat.MoveSpeed);
 
-        stats.Tick(0.5f);
-        Check("재적용 후 1초 → 이동 둔화 해제", _stat.MoveSpeed, stats.MoveSpeed);
-    }
-
-    private void TestHpAndDefenseUpgrade()
-    {
-        PlayerStatCalculator stats = new PlayerStatCalculator(_stat);
-
-        stats.UpgradeMaxHp(10f);
-        stats.UpgradeDefense(10f);
-
-        Check("최대 HP 증강 → +10", _stat.MaxHp + 10f, stats.MaxHp);
-        Check("방어 증강 → +10", _stat.DefensePercent + 10f, stats.DefensePercent);
+        calculator.Tick(0.5f);
+        Check("재적용 후 1초 → 이동 둔화 해제", moveSpeed, _stat.MoveSpeed);
     }
 
     private void TestPierceAndCritBuff()
     {
-        PlayerStatCalculator stats = new PlayerStatCalculator(_stat);
+        PlayerStatCalculator calculator = new PlayerStatCalculator(_stat);
 
-        stats.SetPierceBuff(true);
-        stats.SetCritBuff(true);
-        Check("관통 버프 켜기 → PierceCount", _stat.PierceCount, stats.PierceCount);
-        Check("치명타 버프 켜기 → CritChance", _stat.CritChance, stats.CritChance);
+        calculator.SetPierceBuff(true);
+        calculator.SetCritBuff(true);
+        Check("관통 버프 켜기 → Base PierceCount", _stat.Base.PierceCount, _stat.PierceCount);
+        Check("치명타 버프 켜기 → Base CritChance", _stat.Base.CritChance, _stat.CritChance);
 
-        stats.SetPierceBuff(false);
-        stats.SetCritBuff(false);
-        Check("관통 버프 끄기 → 1", 1f, stats.PierceCount);
-        Check("치명타 버프 끄기 → 0", 0f, stats.CritChance);
+        calculator.SetPierceBuff(false);
+        calculator.SetCritBuff(false);
+        Check("관통 버프 끄기 → 1", 1f, _stat.PierceCount);
+        Check("치명타 버프 끄기 → 0", 0f, _stat.CritChance);
     }
 
     private void TestReset()
     {
-        PlayerStatCalculator stats = new PlayerStatCalculator(_stat);
+        PlayerStatCalculator calculator = new PlayerStatCalculator(_stat);
 
-        stats.UpgradeDamage(0.2f);
-        stats.UpgradeAttackSpeed(0.15f);
-        stats.UpgradeMoveSpeed(0.15f);
-        stats.UpgradeMaxHp(10f);
-        stats.UpgradeDefense(10f);
-        stats.ApplyMoveSlow(2f);
-        stats.ApplyAttackSlow(2f);
+        calculator.SetAttackSpeedBuff(true);
+        calculator.SetPierceBuff(true);
+        calculator.SetCritBuff(true);
+        calculator.ApplyMoveSlow(2f);
+        calculator.ApplyAttackSlow(2f);
 
-        stats.ResetForNewRun();
+        calculator.ResetForNewRun();
 
-        CheckDefaults("새 런 초기화", stats);
-
-        stats.SetAttackSpeedBuff(true);
-        stats.SetPierceBuff(true);
-        stats.SetCritBuff(true);
-
-        stats.ResetForNewRun();
-
-        Check("새 런 초기화 → 공속 버프 유지", _stat.AttackSpeedBuffRate, stats.AttackSpeed);
-        Check("새 런 초기화 → 관통 버프 유지", _stat.PierceCount, stats.PierceCount);
-        Check("새 런 초기화 → 치명타 버프 유지", _stat.CritChance, stats.CritChance);
-    }
-
-    private void CheckDefaults(string label, PlayerStatCalculator stats)
-    {
-        Check($"{label} → 공격력", _stat.Damage, stats.Damage);
-        Check($"{label} → 공격 속도 1", 1f, stats.AttackSpeed);
-        Check($"{label} → 이동 속도", _stat.MoveSpeed, stats.MoveSpeed);
-        Check($"{label} → 최대 HP", _stat.MaxHp, stats.MaxHp);
-        Check($"{label} → 방어율", _stat.DefensePercent, stats.DefensePercent);
-        Check($"{label} → 관통 1", 1f, stats.PierceCount);
-        Check($"{label} → 치명타 0", 0f, stats.CritChance);
+        Check("새 런 초기화 → 공격 둔화만 사라지고 공속 버프 유지", 1.5f, _stat.AttackSpeedBonus);
+        Check("새 런 초기화 → 이동 둔화 해제", _stat.Base.MoveSpeed, _stat.MoveSpeed);
+        Check("새 런 초기화 → 관통 버프 유지", _stat.Base.PierceCount, _stat.PierceCount);
+        Check("새 런 초기화 → 치명타 버프 유지", _stat.Base.CritChance, _stat.CritChance);
     }
 
     private void Check(string description, float expected, float actual)

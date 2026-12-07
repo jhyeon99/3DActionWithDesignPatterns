@@ -1,7 +1,10 @@
+using System;
 using UnityEngine;
 
-// 역할 : 플레이어의 체력·공격·이동 스탯을 한 곳에서 관리한다.
-// Inspector 값은 기본값으로 두고, 증강으로 늘어난 양은 따로 누적해서 새 런 시작 시 되돌린다.
+// 역할 : 플레이어 스탯 창구. 초기값을 들고, 지금 적용 중인 최종값을 밖에 내준다.
+// Inspector 값은 초기값(Base)이고, 버프·디버프 데코레이터가 붙으면 Current가 그 결과를 가리킨다.
+// 데코레이터를 붙일 때는 이 컴포넌트가 아니라 Current(또는 Base)를 감싸서 SetCurrent로 넘긴다.
+// (PlayerStat 자체를 감싸면 Current → 데코레이터 → PlayerStat → Current로 무한 재귀가 생긴다.)
 public class PlayerStat : MonoBehaviour
 {
     [Header("HP")]
@@ -47,24 +50,36 @@ public class PlayerStat : MonoBehaviour
     private float _attackSpeedBonus = 1f; // 공격 속도 배율
     private float _moveSpeedBonusRate = 0f; // 기본 이동 속도 대비 비율
 
-    public float MaxHp => _maxHp + _maxHpBonus;
-    public float DefensePercent => _defensePercent + _defenseBonus;
-    public float MoveSlowRate => _moveSlowRate;
+    private IPlayerStats _baseStats;
+    private IPlayerStats _currentStats;
 
-    public float FireRate => _fireRate;
-    public float BulletSpeed => _bulletSpeed;
-    public float BulletLifeTime => _bulletLifeTime;
-    public float Damage => _damage * (1f + _damageBonusRate);
-    public float AttackSpeedBuffRate => _attackSpeedBuffRate;
-    public float AttackSpeedDebuffRate => _attackSpeedDebuffRate;
-    public float AttackSpeedBonus => _attackSpeedBonus;
-    public int PierceCount => _pierceCount;
-    public float CritChance => _critChance;
-    public float CritMultiplier => _critMultiplier;
+    // 스탯이 바뀌면(데코레이터 교체, 증강, 초기화) 알린다.
+    public event Action Changed;
 
-    public float MoveSpeed => _moveSpeed * (1f + _moveSpeedBonusRate);
-    public float DodgeSpeed => _dodgeSpeed;
-    public float DodgeTime => _dodgeTime;
+    // 초기값. 데코레이터 체인의 맨 안쪽.
+    public IPlayerStats Base => _baseStats ??= new BaseStats(this);
+
+    // 지금 적용 중인 최종값. 데코레이터가 없으면 Base와 같다.
+    public IPlayerStats Current => _currentStats ?? Base;
+
+    public float MaxHp => Current.MaxHp;
+    public float DefensePercent => Current.DefensePercent;
+    public float MoveSlowRate => Current.MoveSlowRate;
+
+    public float FireRate => Current.FireRate;
+    public float BulletSpeed => Current.BulletSpeed;
+    public float BulletLifeTime => Current.BulletLifeTime;
+    public float Damage => Current.Damage;
+    public float AttackSpeedBuffRate => Current.AttackSpeedBuffRate;
+    public float AttackSpeedDebuffRate => Current.AttackSpeedDebuffRate;
+    public float AttackSpeedBonus => Current.AttackSpeedBonus;
+    public int PierceCount => Current.PierceCount;
+    public float CritChance => Current.CritChance;
+    public float CritMultiplier => Current.CritMultiplier;
+
+    public float MoveSpeed => Current.MoveSpeed;
+    public float DodgeSpeed => Current.DodgeSpeed;
+    public float DodgeTime => Current.DodgeTime;
     public float JumpSpeed => _jumpSpeed;
 
     // [RequireComponent]는 이미 씬에 있는 오브젝트에는 PlayerStat을 자동으로 붙이지 않는다.
@@ -80,50 +95,102 @@ public class PlayerStat : MonoBehaviour
         return owner.AddComponent<PlayerStat>();
     }
 
+    // 데코레이터를 적용한 결과로 바꾼다. null이면 초기값으로 되돌린다.
+    public void SetCurrent(IPlayerStats stats)
+    {
+        _currentStats = stats;
+        Changed?.Invoke();
+    }
+
+    // 붙어 있는 데코레이터를 모두 떼고 초기값으로 되돌린다.
+    public void ResetToBase()
+    {
+        SetCurrent(null);
+    }
+
     // 증강: 최대 체력 +amount
     public void UpgradeMaxHp(float amount)
     {
         _maxHpBonus += amount;
+        Changed?.Invoke();
     }
 
     // 증강: 방어력 +amount (%)
     public void UpgradeDefense(float amount)
     {
         _defenseBonus += amount;
+        Changed?.Invoke();
     }
 
     // 증강: 공격력 +rate (기본값 대비 누적)
     public void UpgradeDamage(float rate)
     {
         _damageBonusRate += rate;
+        Changed?.Invoke();
     }
 
     // 증강: 공격 속도 +rate
     public void UpgradeAttackSpeed(float rate)
     {
         _attackSpeedBonus += rate;
+        Changed?.Invoke();
     }
 
     // 증강: 이동 속도 +rate (기본값 대비 누적)
     public void UpgradeMoveSpeed(float rate)
     {
         _moveSpeedBonusRate += rate;
+        Changed?.Invoke();
     }
 
     public void ResetHpBonus()
     {
         _maxHpBonus = 0f;
         _defenseBonus = 0f;
+        Changed?.Invoke();
     }
 
     public void ResetAttackBonus()
     {
         _damageBonusRate = 0f;
         _attackSpeedBonus = 1f;
+        Changed?.Invoke();
     }
 
     public void ResetMoveBonus()
     {
         _moveSpeedBonusRate = 0f;
+        Changed?.Invoke();
+    }
+
+    // Inspector 초기값을 그대로 내주는 기본 스탯.
+    // 지금은 증강 보너스도 여기서 더한다. 증강 데코레이터가 생기면 보너스를 데코레이터로 옮기고 초기값만 남긴다.
+    private sealed class BaseStats : IPlayerStats
+    {
+        private readonly PlayerStat _owner;
+
+        public BaseStats(PlayerStat owner)
+        {
+            _owner = owner;
+        }
+
+        public float MaxHp => _owner._maxHp + _owner._maxHpBonus;
+        public float DefensePercent => _owner._defensePercent + _owner._defenseBonus;
+        public float MoveSlowRate => _owner._moveSlowRate;
+
+        public float FireRate => _owner._fireRate;
+        public float BulletSpeed => _owner._bulletSpeed;
+        public float BulletLifeTime => _owner._bulletLifeTime;
+        public float Damage => _owner._damage * (1f + _owner._damageBonusRate);
+        public float AttackSpeedBuffRate => _owner._attackSpeedBuffRate;
+        public float AttackSpeedDebuffRate => _owner._attackSpeedDebuffRate;
+        public float AttackSpeedBonus => _owner._attackSpeedBonus;
+        public int PierceCount => _owner._pierceCount;
+        public float CritChance => _owner._critChance;
+        public float CritMultiplier => _owner._critMultiplier;
+
+        public float MoveSpeed => _owner._moveSpeed * (1f + _owner._moveSpeedBonusRate);
+        public float DodgeSpeed => _owner._dodgeSpeed;
+        public float DodgeTime => _owner._dodgeTime;
     }
 }

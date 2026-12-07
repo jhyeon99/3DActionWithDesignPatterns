@@ -1,8 +1,14 @@
 using UnityEngine;
 using UnityEngine.Serialization;
 
-public class Exp : MonoBehaviour
+// 경험치 구슬. ExpFactory 가 풀에서 꺼내고, 플레이어에게 도달하면 획득 이벤트를 알린 뒤 풀로 돌아간다.
+public class Exp : MonoBehaviour, IPoolable
 {
+    [Header("Reward")]
+    [Tooltip("이 구슬을 먹었을 때 얻는 경험치")]
+    [Min(0f)]
+    [SerializeField] private float _amount = 10f;
+
     [Header("Magnet")]
     [Tooltip("플레이어가 이 거리 안에 들어오면 경험치가 따라갑니다.")]
     [Min(0f)]
@@ -30,10 +36,37 @@ public class Exp : MonoBehaviour
     private float _curveProgress;
     private bool _isAttracted;
 
+    // 풀에서 다시 꺼낼 때 이전에 따라가던 곡선을 이어 가지 않도록 처음 상태로 되돌린다.
+    public void OnRent()
+    {
+        _isAttracted = false;
+        _curveProgress = 0f;
+    }
+
+    public void OnReturn()
+    {
+        _isAttracted = false;
+        _curveProgress = 0f;
+    }
+
+    // 실제로 Instantiate / Destroy 된 횟수를 센다. (풀링 전후 비교용)
+    private void Awake()
+    {
+        DebugStats.OnCreated(StatKind.Exp);
+    }
+
+    private void OnDestroy()
+    {
+        DebugStats.OnDestroyed(StatKind.Exp);
+    }
 
     private void Update()
     {
-        _player = GameObject.FindGameObjectWithTag("Player").transform;
+        // 매 프레임 태그 검색을 하지 않도록 플레이어를 한 번 찾아 둔다.
+        if (_player == null && !TryFindPlayer())
+        {
+            return;
+        }
 
         // 경험치가 플레이어를 따라가는 중이 아니라면
         if (!_isAttracted)
@@ -48,15 +81,38 @@ public class Exp : MonoBehaviour
             BeginAttraction();
         }
 
-        // 플레이어의 경험치 획득 범위 안에 도달하면 Destroy 
+        // 플레이어의 경험치 획득 범위 안에 도달하면 획득
         if (Vector3.Distance(transform.position, _player.position) <= _collectDistance)
         {
             transform.position = _player.position;
-            Destroy(gameObject);
+            Collect();
             return;
         }
 
         MoveAlongBezierCurve();
+    }
+
+    private bool TryFindPlayer()
+    {
+        GameObject player = GameObject.FindGameObjectWithTag("Player");
+        if (player == null)
+        {
+            return false;
+        }
+
+        _player = player.transform;
+        return true;
+    }
+
+    // 획득을 알리고 풀로 돌아간다. 경험치를 올리는 일은 이벤트를 구독한 쪽이 한다.
+    private void Collect()
+    {
+        if (ServiceLocator.TryGet(out IGameEventBus bus))
+        {
+            bus.Publish(new ExpCollectedEvent(_amount));
+        }
+
+        PooledObject.ReleaseOrDestroy(gameObject);
     }
 
 
@@ -91,7 +147,7 @@ public class Exp : MonoBehaviour
         if (t >= 1f)
         {
             transform.position = _curveEnd;
-            Destroy(gameObject);
+            Collect();
         }
     }
 }
