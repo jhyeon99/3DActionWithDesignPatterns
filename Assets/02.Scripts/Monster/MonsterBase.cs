@@ -46,6 +46,10 @@ public abstract class MonsterBase : MonoBehaviour, IDamageable, IPoolable
     // 풀용 IExpDropper 가 등록되지 않은 씬에서 쓰는 기본 드랍 (처음 필요할 때 한 번 만든다)
     private IExpDropper _fallbackExpDropper;
 
+    // 이번 출현에서 등록한 적 목록. 해제할 때 같은 목록에서 빼도록 참조를 들고 있는다.
+    // (GameBootstrap 파괴로 ServiceLocator 가 비워진 뒤에도 해제할 수 있도록)
+    private IEnemyRegistry _registry;
+
     private IMonsterState _currentState;
     private bool _isChangingState;
 
@@ -101,6 +105,12 @@ public abstract class MonsterBase : MonoBehaviour, IDamageable, IPoolable
         _targetPlayer = null;
         HasTarget = false;
         _isSpawned = false;
+    }
+
+    // 풀 반환(SetActive(false)), Destroy, 씬 전환 모두 여기를 지나므로 적 목록 해제는 여기서 한다.
+    private void OnDisable()
+    {
+        UnregisterFromRegistry();
     }
 
     private void Update()
@@ -166,6 +176,9 @@ public abstract class MonsterBase : MonoBehaviour, IDamageable, IPoolable
 
     // 이번 프레임에 유효한 타깃이 있는지 (없으면 _direction 은 마지막 값이므로 신뢰하지 않는다)
     protected bool HasTarget { get; private set; }
+
+    // 출현해서 아직 죽지 않은 상태인지 (LegacyEnemyRegistry 처럼 목록 없이 살아 있는 적을 고를 때 사용)
+    public bool IsAlive => _isSpawned && !_isDead;
 
     // 캐싱된 타깃의 Player 컴포넌트 (읽기 전용). 타깃이 없거나 Player 컴포넌트가 없으면 null.
     // 타깃을 새로 찾을 때만 갱신되므로 매 프레임 GetComponent 를 하지 않는다.
@@ -267,6 +280,27 @@ public abstract class MonsterBase : MonoBehaviour, IDamageable, IPoolable
         ExitCurrentState();
         OnSpawned();
         ChangeState(GetInitialState());
+
+        RegisterToRegistry();
+    }
+
+    // 살아 있는 적 목록에 등록한다. 서비스가 없는 씬에서는 생략한다. (그때 쓰는 쪽은 LegacyEnemyRegistry 로 찾는다)
+    // Start/OnRent 에서 부르므로 GameManager.Awake 의 기본 서비스 등록이 끝난 뒤다.
+    private void RegisterToRegistry()
+    {
+        if (_registry != null) return;
+        if (!ServiceLocator.TryGet(out IEnemyRegistry registry)) return;
+
+        _registry = registry;
+        _registry.Register(transform);
+    }
+
+    private void UnregisterFromRegistry()
+    {
+        if (_registry == null) return;
+
+        _registry.Unregister(transform);
+        _registry = null;
     }
 
     private void ClearVelocity()
@@ -304,6 +338,8 @@ public abstract class MonsterBase : MonoBehaviour, IDamageable, IPoolable
     private void Die()
     {
         _isDead = true;
+        // 풀 밖에서 만든 적은 Destroy 가 프레임 끝에 처리되므로, 그 사이 조준 대상이 되지 않도록 바로 뺀다.
+        UnregisterFromRegistry();
 
         PublishKilledEvent();
         DropExp();

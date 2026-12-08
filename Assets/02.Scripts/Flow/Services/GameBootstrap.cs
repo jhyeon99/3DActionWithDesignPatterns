@@ -50,5 +50,11 @@ public class GameBootstrap : MonoBehaviour
         {
             ServiceLocator.Register<IUpgradeApplier>(new LegacyUpgradeApplier());
         }
+
+        if (!ServiceLocator.TryGet(out IEnemyRegistry _))
+        {
+            // 적이 출현/퇴장할 때 스스로 등록/해제하는 목록 (장준혁)
+            ServiceLocator.Register<IEnemyRegistry>(new EnemyRegistry());
+        }
     }
 }
