@@ -319,6 +319,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 6fa45852dd1edd04bb03a66f7c3cef86, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::DashMonster
+  _definition: {fileID: 11400000, guid: d147c71f0c720f0f540a19ec62185a8e, type: 2}
   _moveSpeed: 1.5
   _dashSpeed: 5
   _dashRange: 10

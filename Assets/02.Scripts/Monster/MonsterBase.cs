@@ -17,6 +17,11 @@ public abstract class MonsterBase : MonoBehaviour, IDamageable, IPoolable
     private const int MinExpDropCount = 1;
     private const int MaxExpDropCount = 4;
 
+    [Header("수치 원본 (연결하면 아래 수치를 이 에셋 값으로 덮어쓴다)")]
+    [Tooltip("적 종류별 수치(Type Object). 비워 두면 아래 인스펙터 값을 그대로 쓴다.")]
+    [SerializeField] private EnemyDefinition _definition;
+
+    [Header("기본 수치 (Definition 이 없을 때만 사용)")]
     // 자식 클래스에서 사용하는 필드
     [SerializeField] protected float _attackDamage = 20f;
     protected Vector3 _direction;
@@ -28,6 +33,7 @@ public abstract class MonsterBase : MonoBehaviour, IDamageable, IPoolable
     [Min(0f)]
     [SerializeField] private float _scoreValue = 10f; // 처치 시 EnemyKilledEvent 로 전달하는 점수
 
+    private string _enemyId; // 처치 이벤트에 실어 보내는 적 종류 ID (Definition 의 Id, 없으면 클래스 이름)
     private float _health;
     private Transform _target;
     private Player _targetPlayer; // 타깃의 Player 컴포넌트 (타깃을 찾을 때 함께 캐싱)
@@ -48,6 +54,13 @@ public abstract class MonsterBase : MonoBehaviour, IDamageable, IPoolable
 
     protected virtual void Awake()
     {
+        // 수치는 다른 초기화보다 먼저 정한다. (체력바 초기값, 자식 Awake 가 MoveSpeed 등을 읽을 수 있도록)
+        _enemyId = GetType().Name;
+        if (_definition != null)
+        {
+            ApplySpec(_definition.ToSpec());
+        }
+
         _movementStrategy = CreateMovementStrategy();
         _rigidbody = GetComponent<Rigidbody>();
 
@@ -214,6 +227,23 @@ public abstract class MonsterBase : MonoBehaviour, IDamageable, IPoolable
         _health -= damage;
     }
 
+    // 수치 묶음(EnemySpec)을 적용한다. Definition 에셋 원본이 아니라 복사본을 받으므로 원본은 바뀌지 않는다.
+    // Awake 에서 Definition 으로 한 번 부르고, 생성하는 쪽(Factory 등)이 다른 Spec 을 넣고 싶을 때도 쓸 수 있다.
+    // 체력은 다음 출현 초기화(ResetForSpawn) 때 새 최대 체력으로 채워진다.
+    public void ApplySpec(EnemySpec spec)
+    {
+        if (!string.IsNullOrEmpty(spec.Id))
+        {
+            _enemyId = spec.Id;
+        }
+
+        _maxHealth = Mathf.Max(1f, spec.MaxHealth);
+        _moveSpeed = Mathf.Max(0f, spec.MoveSpeed);
+        _attackDamage = Mathf.Max(0f, spec.AttackDamage);
+        _attackInterval = Mathf.Max(0.01f, spec.AttackInterval);
+        _scoreValue = Mathf.Max(0f, spec.ScoreValue);
+    }
+
     // 출현 초기화: 체력, 공격 간격, 타깃, 자식 값, 시작 상태
     private void ResetForSpawn()
     {
@@ -305,12 +335,13 @@ public abstract class MonsterBase : MonoBehaviour, IDamageable, IPoolable
     }
 
     // 처치 이벤트 발행. 이벤트 버스가 없는 씬(GameManager/GameBootstrap 없음)에서는 생략한다.
-    // MonsterName 은 프리팹 복제 이름("(Clone)") 대신 몬스터 종류(클래스 이름)를 쓴다.
+    // MonsterName 에는 적 종류 ID(EnemySpec.Id, 예: "Normal")를 넣는다. Definition 이 없으면 클래스 이름.
+    // (EnemyKilledEvent 필드 이름 변경은 Contracts 담당과 맞춘 뒤 한다)
     private void PublishKilledEvent()
     {
         if (!ServiceLocator.TryGet(out IGameEventBus bus)) return;
 
-        bus.Publish(new EnemyKilledEvent(GetType().Name, _scoreValue, transform.position));
+        bus.Publish(new EnemyKilledEvent(_enemyId, _scoreValue, transform.position));
     }
 
     // 자식 클래스에서 공용으로 사용하는 플레이어 추적 이동. 계산은 기본 추적 전략에 위임한다.
