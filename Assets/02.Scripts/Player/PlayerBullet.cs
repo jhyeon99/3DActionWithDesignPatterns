@@ -104,14 +104,6 @@ public class PlayerBullet : MonoBehaviour, IPoolable
             return true;
         }
 
-        // 임시: 몬스터(MonsterBase)가 아직 IDamageable 을 구현하지 않아서 직접 호출한다.
-        // MonsterBase 가 IDamageable 을 구현하면 이 분기는 지운다.
-        if (collider.TryGetComponent(out MonsterBase monster))
-        {
-            monster.TakeDamage(damage);
-            return true;
-        }
-
         return false;
     }
 
