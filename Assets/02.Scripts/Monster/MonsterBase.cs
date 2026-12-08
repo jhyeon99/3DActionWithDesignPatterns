@@ -6,9 +6,17 @@ using UnityEngine.UI;
 /// Update / OnCollisionStay 의 처리 순서는 부모가 고정하고,
 /// 몬스터마다 달라지는 시작 상태(GetInitialState)와 Attack 단계만 자식 클래스에서 구현한다.
 /// 이동/행동은 각 자식이 정의한 IMonsterState 가 Tick 에서 수행한다.
+///
+/// 생성 경로가 두 가지라서 출현 초기화(ResetForSpawn)를 한곳에 모았다.
+/// - 풀(EnemyFactory): Instantiate 후 비활성 대기 -> 꺼낼 때마다 OnRent -> 처음 한 번은 Start 도 불린다.
+/// - 직접 Instantiate(GameManager): Start 한 번.
+/// Start 는 재사용 시 다시 불리지 않으므로, 체력/시작 상태 초기화를 Start 에만 두면 안 된다.
 /// </summary>
-public abstract class MonsterBase : MonoBehaviour
+public abstract class MonsterBase : MonoBehaviour, IDamageable, IPoolable
 {
+    private const int MinExpDropCount = 1;
+    private const int MaxExpDropCount = 4;
+
     // 자식 클래스에서 사용하는 필드
     [SerializeField] protected float _attackDamage = 20f;
     protected Vector3 _direction;
@@ -25,6 +33,12 @@ public abstract class MonsterBase : MonoBehaviour
     private Player _targetPlayer; // 타깃의 Player 컴포넌트 (타깃을 찾을 때 함께 캐싱)
     private Slider _healthBar;
     private float _lastAttackTime = float.NegativeInfinity;
+    private bool _isDead;
+    private bool _isSpawned; // 이번 출현에 대해 ResetForSpawn 을 이미 했는지 (풀 첫 대여 시 OnRent 와 Start 중복 방지)
+    private Rigidbody _rigidbody;
+
+    // 풀용 IExpDropper 가 등록되지 않은 씬에서 쓰는 기본 드랍 (처음 필요할 때 한 번 만든다)
+    private IExpDropper _fallbackExpDropper;
 
     private IMonsterState _currentState;
     private bool _isChangingState;
@@ -35,24 +49,51 @@ public abstract class MonsterBase : MonoBehaviour
     protected virtual void Awake()
     {
         _movementStrategy = CreateMovementStrategy();
+        _rigidbody = GetComponent<Rigidbody>();
 
         _health = _maxHealth;
         _healthBar = GetComponentInChildren<Slider>();
 
-        // 체력바 위치 조정
-        _healthBar.transform.position = transform.position + Vector3.up * 1.5f;
-        _healthBar.value = _health / _maxHealth;
+        // 체력바 위치 조정 (자식 오브젝트라 이후에는 몬스터와 함께 움직인다)
+        if (_healthBar != null)
+        {
+            _healthBar.transform.position = transform.position + Vector3.up * 1.5f;
+            _healthBar.value = _health / _maxHealth;
+        }
     }
 
+    // 직접 Instantiate 된 경우의 출현 초기화. 풀에서 꺼낸 경우는 OnRent 에서 이미 했으므로 건너뛴다.
     private void Start()
     {
-        FindTarget();
+        if (!_isSpawned)
+        {
+            ResetForSpawn();
+        }
+    }
 
-        ChangeState(GetInitialState());
+    // ===== IPoolable =====
+    // 풀에서 꺼내져 활성화된 직후 (위치/회전은 이미 정해진 상태)
+    public void OnRent()
+    {
+        ResetForSpawn();
+    }
+
+    // 풀로 돌아가 비활성화되기 직전. 진행 중인 상태를 끝내고 물리 속도를 비운다.
+    public void OnReturn()
+    {
+        ExitCurrentState();
+        ClearVelocity();
+
+        _target = null;
+        _targetPlayer = null;
+        HasTarget = false;
+        _isSpawned = false;
     }
 
     private void Update()
     {
+        if (_isDead) return;
+
         if (_health <= 0)
         {
             Die();
@@ -78,6 +119,7 @@ public abstract class MonsterBase : MonoBehaviour
 
     private void OnCollisionStay(Collision collision)
     {
+        if (_isDead) return;
         if (!collision.gameObject.CompareTag("Player")) return;
         if (Time.time - _lastAttackTime < _attackInterval) return;
 
@@ -100,6 +142,10 @@ public abstract class MonsterBase : MonoBehaviour
     {
         return new DirectChaseMovementStrategy();
     }
+
+    // 출현할 때마다(첫 생성, 풀 재사용 모두) 시작 상태로 들어가기 직전에 호출된다.
+    // 자식이 상태 밖에 들고 있는 값(도망 여부, 쿨다운 등)을 처음 값으로 되돌린다.
+    protected virtual void OnSpawned() { }
 
     // 현재 상태 / 타깃 소실 시에도 Tick 해야 하는지 (기본: 타깃이 없으면 Tick 하지 않음)
     protected IMonsterState CurrentState => _currentState;
@@ -142,10 +188,63 @@ public abstract class MonsterBase : MonoBehaviour
         }
     }
 
+    // 현재 상태를 Exit 하고 비운다. (풀 반환 시 다음 출현에서 시작 상태로 다시 Enter 하도록)
+    private void ExitCurrentState()
+    {
+        if (_currentState == null) return;
+
+        _isChangingState = true;
+        try
+        {
+            _currentState.Exit();
+        }
+        finally
+        {
+            _currentState = null;
+            _isChangingState = false;
+        }
+    }
+
     // ===== 공통 처리 =====
+    // IDamageable. 이미 죽은(처치 처리 대기/풀 반환 전) 몬스터는 피해를 받지 않는다.
     public void TakeDamage(float damage)
     {
+        if (_isDead) return;
+
         _health -= damage;
+    }
+
+    // 출현 초기화: 체력, 공격 간격, 타깃, 자식 값, 시작 상태
+    private void ResetForSpawn()
+    {
+        _isSpawned = true;
+        _isDead = false;
+        _health = _maxHealth;
+        _lastAttackTime = float.NegativeInfinity;
+        ClearVelocity();
+
+        if (_healthBar != null)
+        {
+            _healthBar.value = 1f;
+        }
+
+        HasTarget = FindTarget();
+        if (HasTarget)
+        {
+            _direction = _target.position - transform.position;
+        }
+
+        ExitCurrentState();
+        OnSpawned();
+        ChangeState(GetInitialState());
+    }
+
+    private void ClearVelocity()
+    {
+        if (_rigidbody == null || _rigidbody.isKinematic) return;
+
+        _rigidbody.linearVelocity = Vector3.zero;
+        _rigidbody.angularVelocity = Vector3.zero;
     }
 
     // Player 태그 오브젝트와 그 Player 컴포넌트를 찾아 캐싱, 찾으면 true
@@ -159,30 +258,50 @@ public abstract class MonsterBase : MonoBehaviour
 
     private void UpdateHealthBar()
     {
-        _healthBar.transform.forward = Camera.main.transform.forward;
+        if (_healthBar == null) return;
+
+        Camera mainCamera = Camera.main;
+        if (mainCamera != null)
+        {
+            _healthBar.transform.forward = mainCamera.transform.forward;
+        }
+
         _healthBar.value = _health / _maxHealth;
     }
 
-    // 체력이 0 이하가 된 Update 에서 한 번만 호출된다. (게임 재시작 정리처럼 Destroy 로 바로 지우는 경우는 처치가 아니므로 발행하지 않는다)
+    // 체력이 0 이하가 된 Update 에서 한 번만 호출된다. (게임 재시작 정리처럼 Destroy / 풀 일괄 반환으로 치우는 경우는 처치가 아니므로 발행하지 않는다)
+    // 순서: 사망 표시 -> 처치 이벤트 -> 경험치 드랍 -> 풀 반환(풀 밖에서 만든 경우 파괴)
     private void Die()
     {
+        _isDead = true;
+
         PublishKilledEvent();
+        DropExp();
 
-        if (_expPrefab != null)
+        PooledObject.ReleaseOrDestroy(gameObject);
+    }
+
+    // 경험치 구슬 생성은 IExpDropper 에 맡긴다. (ExpSpawner 가 등록돼 있으면 풀 사용, 없으면 기존처럼 Instantiate)
+    private void DropExp()
+    {
+        int count = Random.Range(MinExpDropCount, MaxExpDropCount + 1);
+        GetExpDropper()?.Drop(transform.position, count);
+    }
+
+    private IExpDropper GetExpDropper()
+    {
+        if (ServiceLocator.TryGet(out IExpDropper dropper))
         {
-            int random = Random.Range(1, 5);
-
-            for (int i = 0; i < random; i++)
-            {
-                Instantiate(_expPrefab, transform.position, transform.rotation);
-            }
+            return dropper;
         }
-        else
+
+        if (_expPrefab == null)
         {
-            Debug.LogWarning($"{name}: Exp 프리팹이 연결되지 않았습니다.");
+            Debug.LogWarning($"{name}: IExpDropper 가 등록되지 않았고 Exp 프리팹도 연결되지 않았습니다.");
+            return null;
         }
 
-        Destroy(gameObject);
+        return _fallbackExpDropper ??= new LegacyExpDropper(_expPrefab);
     }
 
     // 처치 이벤트 발행. 이벤트 버스가 없는 씬(GameManager/GameBootstrap 없음)에서는 생략한다.

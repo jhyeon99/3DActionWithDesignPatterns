@@ -57,6 +57,12 @@ public class NormalMonster : MonsterBase
         player.TakeDamage(_attackDamage);
     }
 
+    // 풀에서 다시 꺼냈을 때 이전 출현에서 도망친 기록이 남지 않도록 한다.
+    protected override void OnSpawned()
+    {
+        _hasFled = false;
+    }
+
     private void OnValidate()
     {
         _loseRange = Mathf.Max(_loseRange, _detectRange);
