@@ -70,6 +70,7 @@ public class GameManager : MonoBehaviour
     private IUpgradeApplier upgradeApplier;
     private IScoreService scoreService;
     private IExperienceService experienceService;
+    private IEnemyRegistry enemyRegistry;
 
     // 웨이브 타이머와 소환 수 계산은 WaveDirector가 맡고, 몬스터를 만드는 일은 GameManager가 한다.
     private readonly WaveDirector waveDirector = new WaveDirector();
@@ -85,6 +86,7 @@ public class GameManager : MonoBehaviour
         upgradeApplier = ServiceLocator.Get<IUpgradeApplier>();
         scoreService = ServiceLocator.Get<IScoreService>();
         experienceService = ServiceLocator.Get<IExperienceService>();
+        enemyRegistry = ServiceLocator.Get<IEnemyRegistry>();
 
         DontDestroyOnLoad(gameObject);
     }
@@ -436,12 +438,18 @@ public class GameManager : MonoBehaviour
                viewport.y > -SpawnViewMargin && viewport.y < 1f + SpawnViewMargin;
     }
 
-    // 살아 있는 몬스터를 모두 제거한다.
+    // 살아 있는 몬스터를 모두 제거한다. 풀에서 만든 몬스터는 풀로 돌려보내고, 아니면 파괴한다.
+    // 반환/파괴되면서 목록에서 빠지므로(OnDisable) 복사본을 돌면서 치운다.
     public void ClearMonsters()
     {
-        foreach (var monster in FindObjectsByType<NormalMonster>(FindObjectsSortMode.None)) Destroy(monster.gameObject);
-        foreach (var monster in FindObjectsByType<DashMonster>(FindObjectsSortMode.None)) Destroy(monster.gameObject);
-        foreach (var monster in FindObjectsByType<DebuffMonster>(FindObjectsSortMode.None)) Destroy(monster.gameObject);
+        var enemies = new List<Transform>(enemyRegistry.Enemies);
+        foreach (Transform enemy in enemies)
+        {
+            if (enemy != null)
+            {
+                PooledObject.ReleaseOrDestroy(enemy.gameObject);
+            }
+        }
     }
 
     // 씬을 다시 불러오지 않고 새 런을 시작한다. (이 오브젝트는 DontDestroyOnLoad)

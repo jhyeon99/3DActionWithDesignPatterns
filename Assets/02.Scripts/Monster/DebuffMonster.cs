@@ -69,6 +69,12 @@ public class DebuffMonster : MonsterBase
         player.TakeDamage(_attackDamage);
     }
 
+    // 풀에서 다시 꺼냈을 때 이전 출현의 쿨다운을 이어 가지 않도록 한다.
+    protected override void OnSpawned()
+    {
+        _castCooldownElapsed = 0f;
+    }
+
     // 인스펙터에서 최대 유지 거리가 최소 유지 거리보다 작아지지 않도록 보정
     private void OnValidate()
     {

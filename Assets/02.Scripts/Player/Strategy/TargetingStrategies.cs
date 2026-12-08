@@ -8,36 +8,29 @@ public interface ITargetingStrategy
 }
 
 // 가장 가까운 몬스터를 조준한다. 몬스터가 없으면 정면으로 쏜다.
+// 몬스터 종류를 몰라도 되도록 살아 있는 적 목록(IEnemyRegistry)에서 찾는다. (수평 거리 기준, y축 무시)
 public sealed class NearestEnemyTargeting : ITargetingStrategy
 {
+    // 서비스가 등록되지 않은 씬에서 쓰는 대체 목록 (처음 필요할 때 한 번 만든다)
+    private IEnemyRegistry _fallbackRegistry;
+
     public Vector3 GetDirection(Transform shooter)
     {
-        float minDistance = float.MaxValue;
-        Vector3 targetPosition = Vector3.zero;
-
-        FindClosest(Object.FindObjectsByType<NormalMonster>(FindObjectsSortMode.None), shooter, ref minDistance, ref targetPosition);
-        FindClosest(Object.FindObjectsByType<DashMonster>(FindObjectsSortMode.None), shooter, ref minDistance, ref targetPosition);
-        FindClosest(Object.FindObjectsByType<DebuffMonster>(FindObjectsSortMode.None), shooter, ref minDistance, ref targetPosition);
-
-        Vector3 direction = minDistance == float.MaxValue ? shooter.forward : targetPosition - shooter.position;
+        Vector3 direction = GetRegistry().TryGetNearest(shooter.position, out Transform enemy)
+            ? enemy.position - shooter.position
+            : shooter.forward;
         direction.y = 0f;
         return direction.normalized;
     }
 
-    // monsters 중 minDistance 보다 가까운 몬스터가 있으면 거리와 위치를 갱신한다. (y축은 무시)
-    private static void FindClosest<T>(T[] monsters, Transform shooter, ref float minDistance, ref Vector3 targetPosition)
-        where T : Component
+    private IEnemyRegistry GetRegistry()
     {
-        foreach (T monster in monsters)
+        if (ServiceLocator.TryGet(out IEnemyRegistry registry))
         {
-            Vector3 offset = monster.transform.position - shooter.position;
-            float distance = Mathf.Sqrt(offset.x * offset.x + offset.z * offset.z);
-            if (distance < minDistance)
-            {
-                minDistance = distance;
-                targetPosition = monster.transform.position;
-            }
+            return registry;
         }
+
+        return _fallbackRegistry ??= new LegacyEnemyRegistry();
     }
 }
 
