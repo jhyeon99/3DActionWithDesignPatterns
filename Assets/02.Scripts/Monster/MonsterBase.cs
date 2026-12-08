@@ -17,17 +17,25 @@ public abstract class MonsterBase : MonoBehaviour
     [SerializeField] private float _maxHealth = 100f;
     [SerializeField] private float _attackInterval = 0.5f;
     [SerializeField] private GameObject _expPrefab;
+    [Min(0f)]
+    [SerializeField] private float _scoreValue = 10f; // 처치 시 EnemyKilledEvent 로 전달하는 점수
 
     private float _health;
     private Transform _target;
+    private Player _targetPlayer; // 타깃의 Player 컴포넌트 (타깃을 찾을 때 함께 캐싱)
     private Slider _healthBar;
     private float _lastAttackTime = float.NegativeInfinity;
 
     private IMonsterState _currentState;
     private bool _isChangingState;
 
+    // 기본 추적 이동 계산 (Awake 에서 한 번 만들고 재사용). 다른 이동 전략은 각 자식 몬스터가 가진다.
+    private IMovementStrategy _movementStrategy;
+
     protected virtual void Awake()
     {
+        _movementStrategy = CreateMovementStrategy();
+
         _health = _maxHealth;
         _healthBar = GetComponentInChildren<Slider>();
 
@@ -86,12 +94,27 @@ public abstract class MonsterBase : MonoBehaviour
     // 몬스터의 시작 상태
     protected abstract IMonsterState GetInitialState();
 
+    // 추적 이동 전략 (기본: 직선 추적). 다른 추적 방식이 필요한 몬스터는 재정의한다.
+    // Awake 시작 시 한 번 호출되므로 자식의 Awake 에서 만든 값에 의존하지 않아야 한다.
+    protected virtual IMovementStrategy CreateMovementStrategy()
+    {
+        return new DirectChaseMovementStrategy();
+    }
+
     // 현재 상태 / 타깃 소실 시에도 Tick 해야 하는지 (기본: 타깃이 없으면 Tick 하지 않음)
     protected IMonsterState CurrentState => _currentState;
     protected virtual bool CanTickWithoutTarget => false;
 
     // 이번 프레임에 유효한 타깃이 있는지 (없으면 _direction 은 마지막 값이므로 신뢰하지 않는다)
     protected bool HasTarget { get; private set; }
+
+    // 캐싱된 타깃의 Player 컴포넌트 (읽기 전용). 타깃이 없거나 Player 컴포넌트가 없으면 null.
+    // 타깃을 새로 찾을 때만 갱신되므로 매 프레임 GetComponent 를 하지 않는다.
+    protected Player TargetPlayer => _targetPlayer;
+
+    // 기본 이동 속도 / 현재 체력 비율(0~1). 상태가 이동 속도 배율이나 도망 조건을 정할 때 사용한다.
+    protected float MoveSpeed => _moveSpeed;
+    protected float HealthRatio => _maxHealth > 0f ? _health / _maxHealth : 0f;
 
     // ===== 상태 전환 =====
     // 순서: 기존 상태 Exit -> 현재 상태 교체 -> 새 상태 Enter
@@ -125,11 +148,12 @@ public abstract class MonsterBase : MonoBehaviour
         _health -= damage;
     }
 
-    // Player 태그 오브젝트를 찾아 캐싱, 찾으면 true
+    // Player 태그 오브젝트와 그 Player 컴포넌트를 찾아 캐싱, 찾으면 true
     private bool FindTarget()
     {
         GameObject player = GameObject.FindGameObjectWithTag("Player");
         _target = player != null ? player.transform : null;
+        _targetPlayer = player != null ? player.GetComponent<Player>() : null;
         return _target != null;
     }
 
@@ -139,8 +163,11 @@ public abstract class MonsterBase : MonoBehaviour
         _healthBar.value = _health / _maxHealth;
     }
 
+    // 체력이 0 이하가 된 Update 에서 한 번만 호출된다. (게임 재시작 정리처럼 Destroy 로 바로 지우는 경우는 처치가 아니므로 발행하지 않는다)
     private void Die()
     {
+        PublishKilledEvent();
+
         if (_expPrefab != null)
         {
             int random = Random.Range(1, 5);
@@ -158,26 +185,31 @@ public abstract class MonsterBase : MonoBehaviour
         Destroy(gameObject);
     }
 
-    // 자식 클래스에서 공용으로 사용하는 플레이어 추적 이동
-    protected void MoveTowardTarget()
+    // 처치 이벤트 발행. 이벤트 버스가 없는 씬(GameManager/GameBootstrap 없음)에서는 생략한다.
+    // MonsterName 은 프리팹 복제 이름("(Clone)") 대신 몬스터 종류(클래스 이름)를 쓴다.
+    private void PublishKilledEvent()
     {
-        Vector3 moveDirection = _direction.normalized;
-        moveDirection.y = 0f;
+        if (!ServiceLocator.TryGet(out IGameEventBus bus)) return;
 
-        // 수평 방향이 0 에 가까우면(타깃 바로 위/아래 등) 잘못된 회전을 막기 위해 이동하지 않는다
-        if (moveDirection.sqrMagnitude < 0.0001f) return;
-
-        transform.rotation = Quaternion.LookRotation(moveDirection);
-        transform.Translate(
-            Vector3.forward * _moveSpeed * Time.deltaTime,
-            Space.Self
-        );
+        bus.Publish(new EnemyKilledEvent(GetType().Name, _scoreValue, transform.position));
     }
 
-    // 지정한 위치로 한 프레임 분량(speed * deltaTime)만큼 이동한다. 타깃 없이도 사용 가능 (돌진용).
-    protected void MoveToPosition(Vector3 destination, float speed)
+    // 자식 클래스에서 공용으로 사용하는 플레이어 추적 이동. 계산은 기본 추적 전략에 위임한다.
+    protected void MoveTowardTarget()
     {
-        transform.position = Vector3.MoveTowards(transform.position, destination, speed * Time.deltaTime);
+        Move(_movementStrategy);
+    }
+
+    // 타깃 방향(_direction)과 기본 이동 속도로 전략을 실행한다 (배회/도망/거리 유지/횡이동 등).
+    protected void Move(IMovementStrategy strategy)
+    {
+        Move(strategy, _direction, _moveSpeed);
+    }
+
+    // 기준 방향과 속도를 직접 지정해 전략을 실행한다 (돌진: 도착 위치까지의 방향 + 돌진 속도).
+    protected void Move(IMovementStrategy strategy, Vector3 direction, float speed)
+    {
+        strategy.Move(transform, direction, speed, Time.deltaTime);
     }
 
     [ContextMenu("TakeDamage")]

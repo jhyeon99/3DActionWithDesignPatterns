@@ -14,6 +14,9 @@ public class DashMonster : MonsterBase
     private Vector3 _dashEndPosition;
     private float _maxDashTime;
 
+    // 돌진 이동 계산 (도착 위치 확정과 종료 판단은 Charge / Dash 상태가 맡는다)
+    private IMovementStrategy _dashStrategy;
+
     private IMonsterState _chaseState;
     private IMonsterState _chargeState;
     private IMonsterState _dashState;
@@ -21,6 +24,7 @@ public class DashMonster : MonsterBase
     protected override void Awake()
     {
         base.Awake();
+        _dashStrategy = new DashMovementStrategy();
         _chaseState = new ChaseState(this);
         _chargeState = new ChargeState(this);
         _dashState = new DashState(this);
@@ -112,7 +116,7 @@ public class DashMonster : MonsterBase
         public void Exit() { }
     }
 
-    // 확정한 위치로 이동, 도착하거나 최대 돌진 시간이 지나면 Chase 로 복귀
+    // 확정한 위치로 돌진 전략으로 이동, 도착하거나 최대 돌진 시간이 지나면 Chase 로 복귀
     private class DashState : IMonsterState
     {
         private readonly DashMonster _owner;
@@ -139,7 +143,8 @@ public class DashMonster : MonsterBase
             }
 
             _elapsed += Time.deltaTime;
-            _owner.MoveToPosition(_owner._dashEndPosition, _owner._dashSpeed);
+            Vector3 toDashEnd = _owner._dashEndPosition - _owner.transform.position;
+            _owner.Move(_owner._dashStrategy, toDashEnd, _owner._dashSpeed);
         }
 
         public void Exit() { }
